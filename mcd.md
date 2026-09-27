@@ -51,6 +51,21 @@ Modèle Conceptuel de Données (formalisme Merise) de l'application MovieGo.
 - langue
 - classification_age
 - date_sortie
+- tmdb_id *(référence externe TMDB, unique, null si film ajouté manuellement)*
+- source (tmdb / manuel)
+- ajouté_par *(admin qui a créé/validé la fiche)*
+
+**DEMANDE_FILM** *(quand un film n'existe pas encore sur TMDB)*
+- `id_demande` (identifiant)
+- titre_propose
+- description_proposee
+- durée_proposee
+- genre_propose
+- affiche_url
+- statut (en_attente / validée / rejetée)
+- date_demande
+- date_traitement
+- commentaire_admin
 
 **GENRE**
 - `id_genre` (identifiant)
@@ -112,6 +127,9 @@ Modèle Conceptuel de Données (formalisme Merise) de l'application MovieGo.
 | PRÉFÈRE | UTILISATEUR | (0,n) | GENRE | (0,n) | score |
 | REÇOIT | UTILISATEUR | (1,n) | NOTIFICATION | (0,1) | — |
 | CONCERNE_CINEMA | NOTIFICATION | (0,1) | MAISON_CINEMA | (0,n) | — |
+| SOUMET | MAISON_CINEMA | (1,1) | DEMANDE_FILM | (0,n) | — |
+| TRAITE | UTILISATEUR *(admin)* | (0,1) | DEMANDE_FILM | (0,n) | — |
+| ABOUTIT_A | DEMANDE_FILM | (0,1) | FILM | (0,1) | — *(rempli seulement si validée)* |
 
 ---
 
@@ -134,6 +152,9 @@ erDiagram
     UTILISATEUR }o--o{ GENRE : prefere
     UTILISATEUR ||--o{ NOTIFICATION : recoit
     MAISON_CINEMA |o--o{ NOTIFICATION : concerne
+    MAISON_CINEMA ||--o{ DEMANDE_FILM : soumet
+    UTILISATEUR |o--o{ DEMANDE_FILM : traite
+    DEMANDE_FILM |o--o| FILM : aboutit_a
 
     UTILISATEUR {
         int id_utilisateur PK
@@ -167,6 +188,14 @@ erDiagram
         string titre
         int duree
         string classification_age
+        string tmdb_id
+        string source
+    }
+    DEMANDE_FILM {
+        int id_demande PK
+        string titre_propose
+        string statut
+        date date_demande
     }
     GENRE {
         int id_genre PK
@@ -208,3 +237,13 @@ erDiagram
 - **PAIEMENT** est volontairement générique : il règle soit un `ABONNEMENT` (revenu MovieGo côté salles), soit une `RESERVATION` (futurs frais de 0,50$ par billet payé en ligne) — d'où les cardinalités (0,1) côté abonnement/réservation.
 - **SUIT** et **PRÉFÈRE** sont deux associations *plusieurs-à-plusieurs* : la première alimente les notifications, la seconde (avec l'attribut `score`) alimente le moteur de recommandation à partir de l'historique de réservations.
 - Ce MCD correspond directement au schéma Django déjà produit (`models.py`) — chaque entité ≈ un modèle, chaque association avec attributs ≈ une table intermédiaire ou un modèle dédié (ex: `Booking`, `Payment`, `CinemaFollow`, `UserGenrePreference`).
+
+### Workflow de création d'un FILM (option TMDB + validation admin)
+
+1. Le gestionnaire de cinéma cherche un titre → l'appli interroge l'API TMDB.
+2. **Trouvé sur TMDB** → il sélectionne le résultat, une fiche `FILM` est créée automatiquement (`source = tmdb`, `tmdb_id` renseigné, `titre/description/durée/genre/affiche` pré-remplis). Aucune saisie manuelle, aucun doublon possible (on vérifie `tmdb_id` avant de recréer une ligne).
+3. **Introuvable sur TMDB** (film local, africain, indépendant...) → le gestionnaire crée une `DEMANDE_FILM` (`statut = en_attente`) avec les infos qu'il propose.
+4. Un **admin MovieGo** consulte les demandes en attente, vérifie/corrige, puis :
+   - la **valide** → une fiche `FILM` est créée (`source = manuel`, `tmdb_id = null`, `ajouté_par = admin`), et `DEMANDE_FILM.statut = validée` + lien vers ce nouveau `FILM`.
+   - la **rejette** → `statut = rejetée` avec un `commentaire_admin` expliquant pourquoi.
+5. Une fois le `FILM` créé (par l'une ou l'autre voie), le gestionnaire peut créer ses `SEANCE` dessus normalement.
