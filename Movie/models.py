@@ -1,5 +1,7 @@
 ﻿from django.conf import settings
-from django.core.validators import MinValueValidator
+import uuid
+
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 
@@ -69,4 +71,158 @@ class Abonnement(models.Model):
 
     def __str__(self):
         return f"{self.get_type_plan_display()} - {self.cinema.nom} ({self.statut})"
+
+
+class Film(models.Model):
+    class Source(models.TextChoices):
+        TMDB = "tmdb", "TMDB"
+        MANUEL = "manuel", "Manuel"
+
+    titre = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    duree = models.PositiveIntegerField(help_text="Duree en minutes", null=True, blank=True)
+    langue = models.CharField(max_length=50, blank=True)
+    classification_age = models.CharField(max_length=30, blank=True)
+    date_sortie = models.DateField(null=True, blank=True)
+    tmdb_id = models.PositiveBigIntegerField(unique=True, null=True, blank=True)
+    source = models.CharField(max_length=10, choices=Source.choices, default=Source.MANUEL)
+    genres = models.ManyToManyField("Genre", blank=True, related_name="films")
+    ajoute_par = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="films_ajoutes")
+
+    class Meta:
+        ordering = ("titre",)
+
+    def __str__(self):
+        return self.titre
+
+
+class Genre(models.Model):
+    nom = models.CharField(max_length=80, unique=True)
+
+    class Meta:
+        ordering = ("nom",)
+
+    def __str__(self):
+        return self.nom
+
+
+class DemandeFilm(models.Model):
+    class Statut(models.TextChoices):
+        EN_ATTENTE = "en_attente", "En attente"
+        VALIDEE = "validee", "Validee"
+        REJETEE = "rejetee", "Rejetee"
+
+    cinema = models.ForeignKey(MaisonCinema, on_delete=models.CASCADE, related_name="demandes_films")
+    titre_propose = models.CharField(max_length=255)
+    description_proposee = models.TextField(blank=True)
+    duree_proposee = models.PositiveIntegerField(null=True, blank=True)
+    genre_propose = models.CharField(max_length=100, blank=True)
+    affiche_url = models.URLField(blank=True)
+    statut = models.CharField(max_length=12, choices=Statut.choices, default=Statut.EN_ATTENTE)
+    date_demande = models.DateTimeField(auto_now_add=True)
+    date_traitement = models.DateTimeField(null=True, blank=True)
+    commentaire_admin = models.TextField(blank=True)
+    traitee_par = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="demandes_films_traitees")
+    film_cree = models.OneToOneField(Film, on_delete=models.SET_NULL, null=True, blank=True, related_name="demande_origine")
+
+    class Meta:
+        ordering = ("statut", "-date_demande")
+
+    def __str__(self):
+        return self.titre_propose
+
+
+class Seance(models.Model):
+    film = models.ForeignKey(Film, on_delete=models.PROTECT, related_name="seances")
+    salle = models.ForeignKey(Salle, on_delete=models.CASCADE, related_name="seances")
+    date = models.DateField()
+    heure_debut = models.TimeField()
+    heure_fin = models.TimeField()
+    prix = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
+    places_disponibles = models.PositiveIntegerField()
+
+    class Meta:
+        ordering = ("date", "heure_debut")
+        constraints = [models.UniqueConstraint(fields=("salle", "date", "heure_debut"), name="unique_screening_start_per_room")]
+
+    def __str__(self):
+        return f"{self.film.titre} - {self.salle.cinema.nom} ({self.date} {self.heure_debut})"
+
+
+class Reservation(models.Model):
+    class Statut(models.TextChoices):
+        EN_ATTENTE = "en_attente", "En attente"
+        CONFIRMEE = "confirmee", "Confirmee"
+        ANNULEE = "annulee", "Annulee"
+
+    reference = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    utilisateur = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="reservations")
+    seance = models.ForeignKey(Seance, on_delete=models.PROTECT, related_name="reservations")
+    nb_places = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    prix_unitaire = models.DecimalField(max_digits=10, decimal_places=2)
+    frais_service = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    prix_total = models.DecimalField(max_digits=10, decimal_places=2)
+    statut = models.CharField(max_length=12, choices=Statut.choices, default=Statut.EN_ATTENTE)
+    date_reservation = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-date_reservation",)
+
+    def __str__(self):
+        return str(self.reference)
+
+
+class Paiement(models.Model):
+    class Type(models.TextChoices):
+        ABONNEMENT = "abonnement", "Abonnement"
+        BILLET = "billet", "Billet"
+
+    class Statut(models.TextChoices):
+        EN_ATTENTE = "en_attente", "En attente"
+        REUSSI = "reussi", "Reussi"
+        ECHOUE = "echoue", "Echoue"
+        REMBOURSE = "rembourse", "Rembourse"
+
+    type = models.CharField(max_length=12, choices=Type.choices)
+    montant = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
+    statut = models.CharField(max_length=12, choices=Statut.choices, default=Statut.EN_ATTENTE)
+    reference_transaction = models.CharField(max_length=255, blank=True)
+    date_paiement = models.DateTimeField(auto_now_add=True)
+    reservation = models.OneToOneField(Reservation, on_delete=models.PROTECT, null=True, blank=True, related_name="paiement")
+    abonnement = models.OneToOneField(Abonnement, on_delete=models.PROTECT, null=True, blank=True, related_name="paiement")
+
+    class Meta:
+        ordering = ("-date_paiement",)
+        constraints = [models.CheckConstraint(condition=(models.Q(reservation__isnull=False, abonnement__isnull=True) | models.Q(reservation__isnull=True, abonnement__isnull=False)), name="payment_has_exactly_one_target")]
+
+
+class Notification(models.Model):
+    utilisateur = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications")
+    cinema = models.ForeignKey(MaisonCinema, on_delete=models.CASCADE, null=True, blank=True, related_name="notifications")
+    type = models.CharField(max_length=50)
+    titre = models.CharField(max_length=150)
+    message = models.TextField()
+    lu = models.BooleanField(default=False)
+    date_envoi = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-date_envoi",)
+
+
+class CinemaFollow(models.Model):
+    utilisateur = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="cinemas_suivis")
+    cinema = models.ForeignKey(MaisonCinema, on_delete=models.CASCADE, related_name="abonnes")
+    notifications_activees = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("utilisateur", "cinema"), name="unique_cinema_follow")]
+
+
+class UserGenrePreference(models.Model):
+    utilisateur = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="preferences_genres")
+    genre = models.ForeignKey(Genre, on_delete=models.CASCADE, related_name="preferences_utilisateurs")
+    score = models.FloatField(default=0, validators=[MinValueValidator(0), MaxValueValidator(1)])
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("utilisateur", "genre"), name="unique_user_genre_preference")]
 
