@@ -1,0 +1,210 @@
+# MCD — MovieGo
+
+Modèle Conceptuel de Données (formalisme Merise) de l'application MovieGo.
+
+---
+
+## 1. Entités et attributs
+
+**UTILISATEUR**
+- `id_utilisateur` (identifiant)
+- nom
+- prénom
+- email
+- mot_de_passe
+- téléphone
+- rôle (client / gestionnaire / admin)
+- latitude
+- longitude
+- date_creation
+
+**MAISON_CINEMA**
+- `id_cinema` (identifiant)
+- nom
+- description
+- adresse
+- ville
+- latitude
+- longitude
+- téléphone
+- email
+- actif (oui/non)
+
+**SALLE**
+- `id_salle` (identifiant)
+- nom
+- capacité
+
+**ABONNEMENT**
+- `id_abonnement` (identifiant)
+- type_plan (mensuel / annuel)
+- prix
+- statut (actif / expiré / annulé)
+- date_debut
+- date_fin
+
+**FILM**
+- `id_film` (identifiant)
+- titre
+- description
+- durée
+- langue
+- classification_age
+- date_sortie
+
+**GENRE**
+- `id_genre` (identifiant)
+- nom
+
+**SEANCE** *(le "programme" publié par le cinéma)*
+- `id_seance` (identifiant)
+- date
+- heure_debut
+- heure_fin
+- prix
+- places_disponibles
+
+**RESERVATION**
+- `id_reservation` (identifiant)
+- référence
+- nb_places
+- prix_unitaire
+- frais_service
+- prix_total
+- statut (en attente / confirmée / annulée)
+- date_reservation
+
+**PAIEMENT**
+- `id_paiement` (identifiant)
+- type (abonnement / billet)
+- montant
+- statut
+- référence_transaction
+- date_paiement
+
+**NOTIFICATION**
+- `id_notification` (identifiant)
+- type
+- titre
+- message
+- lu (oui/non)
+- date_envoi
+
+---
+
+## 2. Associations et cardinalités
+
+| Association | Entité 1 | Card. | Entité 2 | Card. | Attributs portés |
+|---|---|---|---|---|---|
+| GÈRE | UTILISATEUR | (0,n) | MAISON_CINEMA | (1,1) | — |
+| POSSÈDE | MAISON_CINEMA | (1,1) | SALLE | (1,n) | — |
+| SOUSCRIT | MAISON_CINEMA | (1,1) | ABONNEMENT | (0,n) | — |
+| PROGRAMME | MAISON_CINEMA | (1,n) | SEANCE | (1,1) | — |
+| A_LIEU_DANS | SALLE | (1,n) | SEANCE | (1,1) | — |
+| DIFFUSE | FILM | (1,n) | SEANCE | (1,1) | — |
+| APPARTIENT_A | FILM | (0,n) | GENRE | (0,n) | — |
+| RESERVE | UTILISATEUR | (1,n) | SEANCE | (0,n) | nb_places, prix_total, statut *(porté par RESERVATION)* |
+| CONCERNE | RESERVATION | (1,1) | SEANCE | (1,n) | — |
+| EFFECTUE | UTILISATEUR | (1,n) | RESERVATION | (0,1) | — |
+| RÈGLE | RESERVATION | (0,1) | PAIEMENT | (0,n) | — |
+| RÈGLE_ABO | ABONNEMENT | (0,1) | PAIEMENT | (0,n) | — |
+| SUIT | UTILISATEUR | (0,n) | MAISON_CINEMA | (0,n) | notifications_activées |
+| PRÉFÈRE | UTILISATEUR | (0,n) | GENRE | (0,n) | score |
+| REÇOIT | UTILISATEUR | (1,n) | NOTIFICATION | (0,1) | — |
+| CONCERNE_CINEMA | NOTIFICATION | (0,1) | MAISON_CINEMA | (0,n) | — |
+
+---
+
+## 3. Diagramme
+
+```mermaid
+erDiagram
+    UTILISATEUR ||--o{ MAISON_CINEMA : gere
+    MAISON_CINEMA ||--|{ SALLE : possede
+    MAISON_CINEMA ||--o{ ABONNEMENT : souscrit
+    MAISON_CINEMA ||--|{ SEANCE : programme
+    SALLE ||--|{ SEANCE : accueille
+    FILM ||--|{ SEANCE : diffuse
+    FILM }o--o{ GENRE : appartient_a
+    UTILISATEUR ||--o{ RESERVATION : effectue
+    SEANCE ||--o{ RESERVATION : concerne
+    RESERVATION |o--o{ PAIEMENT : regle
+    ABONNEMENT |o--o{ PAIEMENT : regle
+    UTILISATEUR }o--o{ MAISON_CINEMA : suit
+    UTILISATEUR }o--o{ GENRE : prefere
+    UTILISATEUR ||--o{ NOTIFICATION : recoit
+    MAISON_CINEMA |o--o{ NOTIFICATION : concerne
+
+    UTILISATEUR {
+        int id_utilisateur PK
+        string nom
+        string email
+        string role
+        float latitude
+        float longitude
+    }
+    MAISON_CINEMA {
+        int id_cinema PK
+        string nom
+        string adresse
+        float latitude
+        float longitude
+        bool actif
+    }
+    SALLE {
+        int id_salle PK
+        string nom
+        int capacite
+    }
+    ABONNEMENT {
+        int id_abonnement PK
+        string type_plan
+        decimal prix
+        string statut
+    }
+    FILM {
+        int id_film PK
+        string titre
+        int duree
+        string classification_age
+    }
+    GENRE {
+        int id_genre PK
+        string nom
+    }
+    SEANCE {
+        int id_seance PK
+        date date
+        time heure_debut
+        decimal prix
+        int places_disponibles
+    }
+    RESERVATION {
+        int id_reservation PK
+        string reference
+        int nb_places
+        decimal prix_total
+        string statut
+    }
+    PAIEMENT {
+        int id_paiement PK
+        string type
+        decimal montant
+        string statut
+    }
+    NOTIFICATION {
+        int id_notification PK
+        string type
+        string titre
+        bool lu
+    }
+```
+
+---
+
+## 4. Notes de lecture
+
+- **RESERVATION** est une entité-association issue de la relation ternaire *UTILISATEUR – SEANCE*, avec ses propres attributs (nb_places, prix_total, statut).
+- **PAIEMENT** est volontairement générique : il règle soit un `ABONNEMENT` (revenu MovieGo côté salles), soit une `RESERVATION` (futurs frais de 0,50$ par billet payé en ligne) — d'où les cardinalités (0,1) côté abonnement/réservation.
+- **SUIT** et **PRÉFÈRE** sont deux associations *plusieurs-à-plusieurs* : la première alimente les notifications, la seconde (avec l'attribut `score`) alimente le moteur de recommandation à partir de l'historique de réservations.
+- Ce MCD correspond directement au schéma Django déjà produit (`models.py`) — chaque entité ≈ un modèle, chaque association avec attributs ≈ une table intermédiaire ou un modèle dédié (ex: `Booking`, `Payment`, `CinemaFollow`, `UserGenrePreference`).
