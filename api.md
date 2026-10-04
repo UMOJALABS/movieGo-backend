@@ -29,17 +29,16 @@ Content-Type: application/json
 
 `POST /api/accounts/register/` (public)
 
-Le champ `role` est facultatif et accepte `client` ou `gestionnaire`. S'il est absent, le compte cree est un client. Le role `admin` ne peut pas etre choisi lors de l'inscription.
+Le champ `role` est facultatif et accepte `client` ou `gestionnaire`. S'il est absent, le compte cree est un client. Le role `admin` ne peut pas etre choisi lors de l'inscription. Une photo de profil facultative peut etre envoyee avec `profile_photo`; utiliser `multipart/form-data` (par exemple via un formulaire Flutter avec `MultipartRequest`) au lieu de JSON pour joindre un fichier.
 
-```json
-{
-  "email": "gestionnaire@example.com",
-  "password": "MotDePasse123!",
-  "first_name": "Amina",
-  "last_name": "Kabeya",
-  "phone": "+243900000000",
-  "role": "gestionnaire"
-}
+```text
+email: gestionnaire@example.com
+password: MotDePasse123!
+first_name: Amina
+last_name: Kabeya
+phone: +243900000000
+role: gestionnaire
+profile_photo: <fichier image>
 ```
 
 Pour creer un compte client, omettre `role` ou envoyer `"role": "client"`.
@@ -70,9 +69,11 @@ Reponse : `{"access": "<nouvel-access-jwt>"}`. En cas de `401`, tenter un renouv
 
 ### Profil courant
 
-`GET /api/accounts/me/` retourne `id`, `email`, `first_name`, `last_name`, `phone`, `role`, `latitude`, `longitude` et `date_creation`.
+`GET /api/accounts/me/` retourne `id`, `email`, `first_name`, `last_name`, `phone`, `profile_photo` (URL ou `null`), `role`, `latitude`, `longitude` et `date_creation`.
 
-`PATCH /api/accounts/me/` accepte `first_name`, `last_name`, `phone`, `latitude` et `longitude`. Le role et l'email ne sont pas modifiables ici.
+`PATCH /api/accounts/me/` accepte `first_name`, `last_name`, `phone`, `profile_photo` (fichier image via `multipart/form-data`), `latitude` et `longitude`. Le role et l'email ne sont pas modifiables ici.
+
+En developpement, les fichiers sont servis sous `/media/`. En production, configurer un stockage de fichiers/media accessible par l'application et le client.
 
 ## 3. Catalogue des routes
 

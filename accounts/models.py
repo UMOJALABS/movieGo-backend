@@ -38,6 +38,7 @@ class User(AbstractUser):
     first_name = models.CharField("prenom", max_length=150, db_column="prenom", blank=True)
     last_name = models.CharField("nom", max_length=150, db_column="nom", blank=True)
     phone = models.CharField("telephone", max_length=30, blank=True)
+    profile_photo = models.ImageField(upload_to="profile_photos/", blank=True, null=True)
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.CLIENT)
     latitude = models.FloatField(null=True, blank=True)
     longitude = models.FloatField(null=True, blank=True)

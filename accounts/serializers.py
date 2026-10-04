@@ -16,7 +16,7 @@ class RegistrationSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ("id", "email", "password", "first_name", "last_name", "phone", "role")
+        fields = ("id", "email", "password", "first_name", "last_name", "phone", "profile_photo", "role")
 
     def create(self, validated_data):
         role = validated_data.pop("role", User.Role.CLIENT)
@@ -26,5 +26,16 @@ class RegistrationSerializer(serializers.ModelSerializer):
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ("id", "email", "first_name", "last_name", "phone", "role", "latitude", "longitude", "date_creation")
+        fields = (
+            "id",
+            "email",
+            "first_name",
+            "last_name",
+            "phone",
+            "profile_photo",
+            "role",
+            "latitude",
+            "longitude",
+            "date_creation",
+        )
         read_only_fields = ("id", "email", "role", "date_creation")
