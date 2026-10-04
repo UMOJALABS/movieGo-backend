@@ -25,21 +25,24 @@ Authorization: Bearer <access>
 Content-Type: application/json
 ```
 
-### Creer un compte client
+### Creer un compte client ou gestionnaire
 
 `POST /api/accounts/register/` (public)
 
+Le champ `role` est facultatif et accepte `client` ou `gestionnaire`. S'il est absent, le compte cree est un client. Le role `admin` ne peut pas etre choisi lors de l'inscription.
+
 ```json
 {
-  "email": "client@example.com",
+  "email": "gestionnaire@example.com",
   "password": "MotDePasse123!",
   "first_name": "Amina",
   "last_name": "Kabeya",
-  "phone": "+243900000000"
+  "phone": "+243900000000",
+  "role": "gestionnaire"
 }
 ```
 
-Les inscriptions publiques ont le role `client`. Un administrateur doit attribuer le role `gestionnaire` aux comptes qui administrent des cinemas.
+Pour creer un compte client, omettre `role` ou envoyer `"role": "client"`.
 
 ### Se connecter
 

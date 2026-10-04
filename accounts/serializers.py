@@ -6,13 +6,21 @@ User = get_user_model()
 
 class RegistrationSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=8)
+    role = serializers.ChoiceField(
+        choices=(
+            (User.Role.CLIENT, User.Role.CLIENT.label),
+            (User.Role.GESTIONNAIRE, User.Role.GESTIONNAIRE.label),
+        ),
+        default=User.Role.CLIENT,
+    )
 
     class Meta:
         model = User
-        fields = ("id", "email", "password", "first_name", "last_name", "phone")
+        fields = ("id", "email", "password", "first_name", "last_name", "phone", "role")
 
     def create(self, validated_data):
-        return User.objects.create_user(role=User.Role.CLIENT, **validated_data)
+        role = validated_data.pop("role", User.Role.CLIENT)
+        return User.objects.create_user(role=role, **validated_data)
 
 
 class UserSerializer(serializers.ModelSerializer):

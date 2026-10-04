@@ -12,7 +12,7 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
-L'admin Django est disponible sous `/admin/`. Attribuer le role `gestionnaire` aux comptes qui gereront les cinemas. Les inscriptions publiques creent uniquement des comptes `client`.
+L'admin Django est disponible sous `/admin/`. Les nouveaux gestionnaires peuvent choisir ce role directement lors de leur inscription publique; sans role precise, l'inscription cree un compte `client`. Le role `admin` reste reserve aux administrateurs.
 
 ## Authentification
 
