@@ -14,6 +14,22 @@ python manage.py runserver
 
 L'admin Django est disponible sous `/admin/`. Les nouveaux gestionnaires peuvent choisir ce role directement lors de leur inscription publique; sans role precise, l'inscription cree un compte `client`. Le role `admin` reste reserve aux administrateurs.
 
+## Reinitialiser avec des donnees de demonstration
+
+Pour remplacer les donnees locales par un catalogue de demonstration utilisable dans l'application mobile :
+
+```powershell
+python manage.py seed_demo --reset
+```
+
+Cette commande est reservee a SQLite en mode `DEBUG`. Elle sauvegarde d'abord la base actuelle dans un fichier `db-backup-<date>.sqlite3`, applique les migrations, efface les donnees courantes et cree des comptes, cinemas, salles, films, genres, seances (billetterie externe et paiement sur place), preferences, reservations et notifications. Le mot de passe temporaire est genere aleatoirement et affiche dans le terminal; les trois comptes de demonstration partagent ce mot de passe :
+
+- `demo.client@moviego.cd`
+- `demo.gestionnaire@moviego.cd`
+- `demo.admin@moviego.cd`
+
+La commande refuse de s'executer sans l'option explicite `--reset`. Ces comptes et mots de passe sont uniquement destines aux environnements de demonstration.
+
 ## Authentification
 
 - `POST /api/accounts/register/` : creer un compte client (`email`, `password`, `first_name`, `last_name`, `phone`).
