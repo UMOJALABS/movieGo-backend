@@ -6,7 +6,19 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from .models import Film, Genre, MaisonCinema, Reservation, Salle, Seance, UserGenrePreference
+from .models import (
+    Abonnement,
+    CinemaFollow,
+    DeviceRegistration,
+    Film,
+    Genre,
+    MaisonCinema,
+    Notification,
+    Reservation,
+    Salle,
+    Seance,
+    UserGenrePreference,
+)
 
 
 User = get_user_model()
@@ -36,7 +48,12 @@ class MovieApiFeatureTests(TestCase):
         )
         self.genre_action = Genre.objects.create(nom="Action")
         self.genre_comedie = Genre.objects.create(nom="Comedie")
-        self.film_action = Film.objects.create(titre="Film action")
+        self.film_action = Film.objects.create(
+            titre="Film action",
+            description="Description du film",
+            duree=110,
+            affiche_url="https://example.com/film-action.jpg",
+        )
         self.film_action.genres.add(self.genre_action)
         self.film_comedie = Film.objects.create(titre="Film comedie")
         self.film_comedie.genres.add(self.genre_comedie)
@@ -69,8 +86,119 @@ class MovieApiFeatureTests(TestCase):
         reservation = Reservation.objects.get(pk=response.data["id"])
         self.assertEqual(reservation.prix_total, Decimal("17.00"))
         self.assertEqual(reservation.frais_service, Decimal("0.00"))
+        self.assertEqual(response.data["devise"], "USD")
+        self.assertEqual(
+            response.data["seance_details"]["film_details"]["affiche_url"],
+            "https://example.com/film-action.jpg",
+        )
+        self.assertEqual(response.data["seance_details"]["cinema_nom"], "Cinema Central")
         seance.refresh_from_db()
         self.assertEqual(seance.places_disponibles, 18)
+
+    def test_screening_read_includes_film_and_cinema_without_room_endpoint(self):
+        seance = self.create_seance(self.film_action)
+
+        response = self.client.get("/api/seances/")
+
+        self.assertEqual(response.status_code, 200)
+        screening = next(item for item in response.data if item["id"] == seance.pk)
+        self.assertEqual(screening["film_details"]["titre"], "Film action")
+        self.assertEqual(screening["film_details"]["duree"], 110)
+        self.assertEqual(screening["film_details"]["genres"][0]["nom"], "Action")
+        self.assertEqual(screening["cinema_id"], self.cinema.pk)
+        self.assertEqual(screening["cinema_nom"], "Cinema Central")
+        self.assertEqual(screening["devise"], "USD")
+
+    def test_subscription_response_declares_currency(self):
+        Abonnement.objects.create(
+            cinema=self.cinema,
+            type_plan=Abonnement.TypePlan.MENSUEL,
+            prix=Decimal("25.00"),
+            date_debut=timezone.localdate(),
+            date_fin=timezone.localdate() + timedelta(days=30),
+        )
+        self.client.force_authenticate(user=self.manager)
+
+        response = self.client.get("/api/abonnements/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data[0]["devise"], "USD")
+
+    def test_screening_filters_by_genre_and_date_and_rejects_invalid_dates(self):
+        action_seance = self.create_seance(self.film_action)
+        comedy_date = self.date_seance + timedelta(days=1)
+        Seance.objects.create(
+            film=self.film_comedie,
+            salle=self.salle,
+            date=comedy_date,
+            heure_debut=time(18, 0),
+            heure_fin=time(20, 0),
+            prix=Decimal("8.50"),
+            places_disponibles=self.salle.capacite,
+        )
+
+        response = self.client.get(
+            "/api/seances/",
+            {"genre": self.genre_action.pk, "date": self.date_seance.isoformat()},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["id"] for item in response.data], [action_seance.pk])
+
+        response = self.client.get("/api/seances/", {"date": "tomorrow"})
+        self.assertEqual(response.status_code, 400)
+
+    def test_published_screening_notification_links_to_screening(self):
+        CinemaFollow.objects.create(
+            utilisateur=self.client_user,
+            cinema=self.cinema,
+        )
+        self.client.force_authenticate(user=self.manager)
+
+        response = self.client.post(
+            "/api/seances/",
+            {
+                "film": self.film_action.pk,
+                "salle": self.salle.pk,
+                "date": self.date_seance.isoformat(),
+                "heure_debut": "18:00:00",
+                "heure_fin": "20:00:00",
+                "prix": "8.50",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        notification = Notification.objects.get(utilisateur=self.client_user)
+        self.assertEqual(notification.ressource_type, Notification.TypeRessource.SEANCE)
+        self.assertEqual(notification.ressource_id, response.data["id"])
+
+    def test_device_registration_is_private_and_reusable_by_owner(self):
+        self.client.force_authenticate(user=self.client_user)
+        payload = {
+            "token": "fcm-registration-token",
+            "plateforme": DeviceRegistration.Platform.ANDROID,
+            "nom_appareil": "Pixel de test",
+        }
+
+        response = self.client.post("/api/mes-appareils/", payload, format="json")
+        self.assertEqual(response.status_code, 201)
+        device_id = response.data["id"]
+        self.assertEqual(DeviceRegistration.objects.get().utilisateur, self.client_user)
+
+        payload["nom_appareil"] = "Pixel mis a jour"
+        response = self.client.post("/api/mes-appareils/", payload, format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(DeviceRegistration.objects.count(), 1)
+        self.assertEqual(response.data["nom_appareil"], "Pixel mis a jour")
+
+        self.client.force_authenticate(user=self.manager)
+        response = self.client.post("/api/mes-appareils/", payload, format="json")
+        self.assertEqual(response.status_code, 400)
+        response = self.client.get("/api/mes-appareils/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, [])
+        response = self.client.delete(f"/api/mes-appareils/{device_id}/")
+        self.assertEqual(response.status_code, 404)
 
     def test_external_ticketing_requires_link_and_rejects_internal_booking(self):
         self.client.force_authenticate(user=self.manager)

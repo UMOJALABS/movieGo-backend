@@ -2,15 +2,15 @@ from decimal import Decimal
 from django.db import transaction
 from django.db.models import Count, F, Q
 from django.utils import timezone
-from rest_framework import viewsets
+from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 
-from .models import Abonnement, CinemaFollow, DemandeFilm, Film, Genre, MaisonCinema, Notification, Reservation, Salle, Seance, UserGenrePreference
+from .models import Abonnement, CinemaFollow, DemandeFilm, DeviceRegistration, Film, Genre, MaisonCinema, Notification, Reservation, Salle, Seance, UserGenrePreference
 from .permissions import AdminRolePermission, CinemaAccessPermission, ManagerOwnedDataPermission, is_admin_user
-from .serializers import AbonnementSerializer, CinemaFollowSerializer, DemandeFilmSerializer, FilmRecommendationSerializer, FilmSerializer, GenreSerializer, MaisonCinemaSerializer, NotificationSerializer, ReservationSerializer, SalleSerializer, SeanceSerializer, UserGenrePreferenceSerializer
+from .serializers import AbonnementSerializer, CinemaFollowSerializer, DemandeFilmSerializer, DeviceRegistrationSerializer, FilmRecommendationSerializer, FilmSerializer, GenreSerializer, MaisonCinemaSerializer, NotificationSerializer, ReservationSerializer, SalleSerializer, SeanceSerializer, UserGenrePreferenceSerializer
 
 
 class ManagerOrAdminPermission(IsAuthenticated):
@@ -182,13 +182,51 @@ class SeanceViewSet(viewsets.ModelViewSet):
     permission_classes = (IsAuthenticatedOrReadOnly,)
 
     def get_queryset(self):
-        qs = Seance.objects.select_related("film", "salle", "salle__cinema")
+        qs = Seance.objects.select_related(
+            "film", "salle", "salle__cinema"
+        ).prefetch_related("film__genres")
         user = self.request.user
         if is_admin_user(user):
-            return qs
-        if user.is_authenticated and user.role == "gestionnaire":
-            return qs.filter(salle__cinema__gestionnaire=user)
-        return qs.filter(salle__cinema__actif=True, date__gte=timezone.localdate())
+            pass
+        elif user.is_authenticated and user.role == "gestionnaire":
+            qs = qs.filter(salle__cinema__gestionnaire=user)
+        else:
+            qs = qs.filter(salle__cinema__actif=True, date__gte=timezone.localdate())
+
+        params = self.request.query_params
+        genre_id = params.get("genre")
+        if genre_id is not None:
+            if not genre_id.isdigit() or int(genre_id) < 1:
+                raise ValidationError({"genre": "Fournissez un identifiant de genre valide."})
+            qs = qs.filter(film__genres__id=int(genre_id))
+
+        cinema_id = params.get("cinema")
+        if cinema_id is not None:
+            if not cinema_id.isdigit() or int(cinema_id) < 1:
+                raise ValidationError({"cinema": "Fournissez un identifiant de cinema valide."})
+            qs = qs.filter(salle__cinema_id=int(cinema_id))
+
+        date_exacte = self._parse_date_param("date")
+        date_debut = self._parse_date_param("date_debut")
+        date_fin = self._parse_date_param("date_fin")
+        if date_debut and date_fin and date_debut > date_fin:
+            raise ValidationError({"date_fin": "La date de fin doit suivre la date de debut."})
+        if date_exacte:
+            qs = qs.filter(date=date_exacte)
+        if date_debut:
+            qs = qs.filter(date__gte=date_debut)
+        if date_fin:
+            qs = qs.filter(date__lte=date_fin)
+        return qs.distinct()
+
+    def _parse_date_param(self, key):
+        value = self.request.query_params.get(key)
+        if value is None:
+            return None
+        try:
+            return serializers.DateField().run_validation(value)
+        except ValidationError as exc:
+            raise ValidationError({key: "Utilisez le format de date AAAA-MM-JJ."}) from exc
 
     def get_permissions(self):
         if self.request.method not in ("GET", "HEAD", "OPTIONS"):
@@ -206,6 +244,8 @@ class SeanceViewSet(viewsets.ModelViewSet):
                 type="nouvelle_seance",
                 titre="Nouvelle seance disponible",
                 message=f"{seance.film.titre} - {seance.date} a {seance.heure_debut}",
+                ressource_type=Notification.TypeRessource.SEANCE,
+                ressource_id=seance.pk,
             )
             for user_id in abonnes
         ])
@@ -217,7 +257,13 @@ class ReservationViewSet(viewsets.ModelViewSet):
     http_method_names = ("get", "post", "head", "options")
 
     def get_queryset(self):
-        qs = Reservation.objects.select_related("seance", "seance__film", "seance__salle__cinema", "utilisateur")
+        qs = Reservation.objects.select_related(
+            "seance",
+            "seance__film",
+            "seance__salle",
+            "seance__salle__cinema",
+            "utilisateur",
+        ).prefetch_related("seance__film__genres")
         return qs if is_admin_user(self.request.user) else qs.filter(utilisateur=self.request.user)
 
     @transaction.atomic
@@ -297,6 +343,20 @@ class UserGenrePreferenceViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return UserGenrePreference.objects.filter(utilisateur=self.request.user).select_related("genre")
+
+    def perform_create(self, serializer):
+        serializer.save(utilisateur=self.request.user)
+
+
+class DeviceRegistrationViewSet(viewsets.ModelViewSet):
+    serializer_class = DeviceRegistrationSerializer
+    permission_classes = (IsAuthenticated,)
+    http_method_names = ("get", "post", "delete", "head", "options")
+
+    def get_queryset(self):
+        return DeviceRegistration.objects.filter(
+            utilisateur=self.request.user
+        )
 
     def perform_create(self, serializer):
         serializer.save(utilisateur=self.request.user)

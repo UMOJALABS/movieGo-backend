@@ -3,8 +3,8 @@ from rest_framework import serializers
 from django.utils import timezone
 
 from .models import (
-    Abonnement, CinemaFollow, DemandeFilm, Film, Genre, MaisonCinema,
-    Notification, Reservation, Salle, Seance, UserGenrePreference,
+    Abonnement, CinemaFollow, DemandeFilm, DeviceRegistration, Film, Genre,
+    MaisonCinema, Notification, Reservation, Salle, Seance, UserGenrePreference,
 )
 
 
@@ -40,6 +40,8 @@ class SalleSerializer(serializers.ModelSerializer):
 
 
 class AbonnementSerializer(serializers.ModelSerializer):
+    devise = serializers.CharField(default="USD", read_only=True)
+
     class Meta:
         model = Abonnement
         fields = "__all__"
@@ -81,6 +83,17 @@ class FilmSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class FilmSummarySerializer(serializers.ModelSerializer):
+    genres = GenreSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Film
+        fields = (
+            "id", "titre", "description", "duree", "langue",
+            "classification_age", "date_sortie", "affiche_url", "genres",
+        )
+
+
 class FilmRecommendationSerializer(FilmSerializer):
     score_recommandation = serializers.FloatField(read_only=True)
     genres_correspondants = serializers.ListField(
@@ -91,7 +104,7 @@ class FilmRecommendationSerializer(FilmSerializer):
     class Meta(FilmSerializer.Meta):
         fields = (
             "id", "titre", "description", "duree", "langue",
-            "classification_age", "date_sortie", "tmdb_id", "source",
+            "classification_age", "date_sortie", "affiche_url", "tmdb_id", "source",
             "genres", "ajoute_par", "score_recommandation",
             "genres_correspondants",
         )
@@ -111,9 +124,21 @@ class DemandeFilmSerializer(serializers.ModelSerializer):
 
 
 class SeanceSerializer(serializers.ModelSerializer):
+    film_details = FilmSummarySerializer(source="film", read_only=True)
+    cinema_id = serializers.IntegerField(source="salle.cinema_id", read_only=True)
+    cinema_nom = serializers.CharField(source="salle.cinema.nom", read_only=True)
+    cinema_ville = serializers.CharField(source="salle.cinema.ville", read_only=True)
+    salle_nom = serializers.CharField(source="salle.nom", read_only=True)
+    devise = serializers.CharField(default="USD", read_only=True)
+
     class Meta:
         model = Seance
-        fields = "__all__"
+        fields = (
+            "id", "film", "film_details", "salle", "salle_nom",
+            "cinema_id", "cinema_nom", "cinema_ville", "date",
+            "heure_debut", "heure_fin", "prix", "devise",
+            "places_disponibles", "mode_billetterie", "lien_billetterie",
+        )
         read_only_fields = ("id", "places_disponibles")
 
     def validate(self, attrs):
@@ -168,10 +193,20 @@ class SeanceSerializer(serializers.ModelSerializer):
 
 
 class ReservationSerializer(serializers.ModelSerializer):
+    seance_details = serializers.SerializerMethodField()
+    devise = serializers.CharField(default="USD", read_only=True)
+
     class Meta:
         model = Reservation
-        fields = "__all__"
+        fields = (
+            "id", "reference", "utilisateur", "seance", "seance_details",
+            "nb_places", "prix_unitaire", "frais_service", "prix_total",
+            "devise", "statut", "date_reservation",
+        )
         read_only_fields = ("id", "reference", "utilisateur", "prix_unitaire", "frais_service", "prix_total", "statut", "date_reservation")
+
+    def get_seance_details(self, obj):
+        return SeanceSerializer(obj.seance, context=self.context).data
 
     def validate(self, attrs):
         seance = attrs.get("seance", getattr(self.instance, "seance", None))
@@ -192,9 +227,67 @@ class NotificationSerializer(serializers.ModelSerializer):
         fields = super().get_fields()
         user = self.context["request"].user
         if not (user.is_staff or user.role == "admin"):
-            for name in ("utilisateur", "cinema", "type", "titre", "message"):
+            for name in (
+                "utilisateur", "cinema", "type", "titre", "message",
+                "ressource_type", "ressource_id",
+            ):
                 fields[name].read_only = True
         return fields
+
+    def validate(self, attrs):
+        resource_type = attrs.get(
+            "ressource_type",
+            getattr(self.instance, "ressource_type", ""),
+        )
+        resource_id = attrs.get(
+            "ressource_id",
+            getattr(self.instance, "ressource_id", None),
+        )
+        if bool(resource_type) != (resource_id is not None):
+            raise serializers.ValidationError(
+                "ressource_type et ressource_id doivent etre fournis ensemble."
+            )
+        if resource_type and resource_id:
+            target_models = {
+                Notification.TypeRessource.FILM: Film,
+                Notification.TypeRessource.SEANCE: Seance,
+                Notification.TypeRessource.RESERVATION: Reservation,
+                Notification.TypeRessource.CINEMA: MaisonCinema,
+            }
+            if not target_models[resource_type].objects.filter(pk=resource_id).exists():
+                raise serializers.ValidationError({
+                    "ressource_id": "Cette ressource cible n'existe pas."
+                })
+        return attrs
+
+
+class DeviceRegistrationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DeviceRegistration
+        fields = (
+            "id", "token", "plateforme", "nom_appareil", "actif",
+            "date_creation", "date_modification",
+        )
+        read_only_fields = ("id", "actif", "date_creation", "date_modification")
+        extra_kwargs = {"token": {"validators": []}}
+
+    def validate_token(self, token):
+        existing = DeviceRegistration.objects.filter(token=token).first()
+        if existing and existing.utilisateur_id != self.context["request"].user.pk:
+            raise serializers.ValidationError(
+                "Ce jeton est deja associe a un autre compte."
+            )
+        return token
+
+    def create(self, validated_data):
+        registration, _ = DeviceRegistration.objects.update_or_create(
+            token=validated_data["token"],
+            defaults={
+                **validated_data,
+                "actif": True,
+            },
+        )
+        return registration
 
 
 class CinemaFollowSerializer(serializers.ModelSerializer):

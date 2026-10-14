@@ -48,13 +48,14 @@ Toutes les routes sont sous `/api/`. Les endpoints de lecture des cinemas, films
 | Abonnements | `abonnements/` |
 | Films et genres | `films/`, `genres/` |
 | Demandes de film | `demandes-films/`, `demandes-films/{id}/approuver/`, `demandes-films/{id}/rejeter/` |
-| Seances | `seances/` (billetterie externe ou reservation avec paiement sur place) |
+| Seances | `seances/` (billetterie externe ou reservation avec paiement sur place; filtres genre/date/cinema) |
 | Reservations | `reservations/`, `reservations/{id}/annuler/` |
 | Recommandations | `films/recommandations/` |
-| Notifications | `notifications/`, `notifications/{id}/marquer_lue/` |
+| Notifications | `notifications/`, `notifications/{id}/marquer_lue/` (ressource cible disponible) |
+| Appareils / jetons push | `mes-appareils/` (inscription FCM par compte) |
 | Cinemas suivis / genres preferes | `mes-suivis/`, `mes-preferences-genres/` |
 
-Pour chaque seance, le gestionnaire choisit une billetterie externe (`mode_billetterie: "lien_externe"` avec `lien_billetterie`) ou une reservation limitee avec paiement sur place (`mode_billetterie: "reservation_sur_place"`). Une reservation reserve atomiquement les places et son montant correspond au prix des billets, sans frais de service. Les routes de paiement sont desactivees jusqu'a l'integration d'un agregateur; les donnees de paiement existantes sont conservees. `GET /api/films/recommandations/` propose aux utilisateurs connectes des films disponibles selon leurs preferences de genres. L'import TMDB reste manuel via `tmdb_id`; aucune cle TMDB ni recherche distante n'est configuree.
+Pour chaque seance, le gestionnaire choisit une billetterie externe (`mode_billetterie: "lien_externe"` avec `lien_billetterie`) ou une reservation limitee avec paiement sur place (`mode_billetterie: "reservation_sur_place"`). Une reservation reserve atomiquement les places et son montant correspond au prix des billets, sans frais de service. Les routes de paiement sont desactivees jusqu'a l'integration d'un agregateur; les donnees de paiement existantes sont conservees. Les prix sont exprimes en USD. Les lectures de seances fournissent les donnees imbriquees du film et du cinema, et acceptent les filtres de genre, de date et de cinema. `GET /api/films/recommandations/` propose aux utilisateurs connectes des films disponibles selon leurs preferences de genres. Les jetons FCM peuvent etre enregistres par compte sous `mes-appareils/`; l'envoi push attend la configuration Firebase Admin. L'import TMDB reste manuel via `tmdb_id`; aucune cle TMDB ni recherche distante n'est configuree.
 
 ## Base de donnees
 

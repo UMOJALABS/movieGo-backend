@@ -90,13 +90,15 @@ Pour un detail, remplacer `{id}` par l'identifiant renvoye par l'API. Sauf indic
 | Seances | `/api/seances/` | Lecture publique des seances futures des cinemas actifs; gestionnaire proprietaire ou admin |
 | Reservations | `/api/reservations/` | Utilisateur authentifie; chaque utilisateur voit ses reservations, admin les voit toutes |
 | Recommandations | `/api/films/recommandations/` | Utilisateur authentifie; films disponibles classes selon ses preferences de genres |
-| Notifications | `/api/notifications/` | Utilisateur authentifie, chaque utilisateur voit ses notifications |
+| Notifications | `/api/notifications/` | Utilisateur authentifie; chaque notification peut contenir le type et l'identifiant de sa ressource cible |
+| Appareils et jetons push | `/api/mes-appareils/` | JWT obligatoire; chaque compte ne voit et ne gere que ses propres jetons FCM |
 | Cinemas suivis | `/api/mes-suivis/` | JWT obligatoire, donnees du compte courant seulement |
 | Preferences de genres | `/api/mes-preferences-genres/` | JWT obligatoire, donnees du compte courant seulement |
 
-Les actions supplementaires sont `POST /api/demandes-films/{id}/approuver/`, `POST /api/demandes-films/{id}/rejeter/`, `POST /api/reservations/{id}/annuler/` et `POST /api/notifications/{id}/marquer_lue/`.
+Les actions supplementaires sont `POST /api/demandes-films/{id}/approuver/`, `POST /api/demandes-films/{id}/rejeter/`, `POST /api/reservations/{id}/annuler/` et `POST /api/notifications/{id}/marquer_lue/`. Les routes de lecture du programme acceptent les filtres `genre`, `date`, `date_debut`, `date_fin` et `cinema`, par exemple `/api/seances/?genre=2&date_debut=2026-10-20&date_fin=2026-10-25`.
 
 Les routes de paiement ne sont pas exposees tant qu'un agregateur n'est pas integre. Les anciens enregistrements de paiement restent conserves dans la base.
+Tous les prix des seances et reservations sont exprimes en USD. Les champs de lecture `devise` valent `"USD"`; l'application ne doit pas deduire de devise autrement.
 
 ## 4. Corps des requetes principaux
 
@@ -142,6 +144,7 @@ Le nom doit etre unique dans ce cinema.
 ```
 
 `type_plan`: `mensuel` ou `annuel`. `statut`: `actif`, `expire` ou `annule`.
+La reponse inclut `devise: "USD"`, comme les reponses des seances et reservations.
 
 ### Film TMDB - POST `/api/films/`
 
@@ -155,13 +158,14 @@ Un gestionnaire fournit un film TMDB; l'API ne fait pas elle-meme la recherche d
   "langue": "fr",
   "classification_age": "13+",
   "date_sortie": "2026-08-15",
+  "affiche_url": "https://example.com/affiches/exemple.jpg",
   "tmdb_id": 12345,
   "source": "tmdb",
   "genres": [1, 3]
 }
 ```
 
-`tmdb_id` est unique. `genres` est une liste d'identifiants deja presents dans `/api/genres/`.
+`tmdb_id` est unique. `affiche_url` est facultatif; s'il est vide, l'application peut utiliser un visuel de remplacement avec les initiales du titre. `genres` est une liste d'identifiants deja presents dans `/api/genres/`.
 
 ### Demande de film - POST `/api/demandes-films/`
 
@@ -199,6 +203,43 @@ Un gestionnaire programme uniquement dans ses salles. Le nombre de places dispon
 
 `mode_billetterie` accepte `lien_externe` ou `reservation_sur_place`. Le lien est obligatoire en mode `lien_externe`; les utilisateurs le suivent pour acheter leurs billets sur le site du gestionnaire. En mode `reservation_sur_place`, aucun lien n'est requis et les places sont reservees dans MovieGo, a payer au cinema. La date doit etre future ou aujourd'hui, l'heure de fin apres l'heure de debut, et les seances de la meme salle ne peuvent pas se chevaucher. Les personnes qui suivent le cinema avec notifications activees recoivent une notification lors de la publication d'une seance.
 
+### Lecture du programme - GET `/api/seances/`
+
+Les seances publiques exposent les metadonnees du film (`film_details`) et les informations de cinema (`cinema_id`, `cinema_nom`, `cinema_ville`) et de salle (`salle_nom`). L'identifiant relationnel `film` et l'identifiant `salle` restent disponibles. La lecture n'exige donc pas l'acces gestionnaire a `/api/salles/`.
+
+```json
+{
+  "id": 12,
+  "film": 4,
+  "film_details": {
+    "id": 4,
+    "titre": "Exemple de film",
+    "description": "Resume du film",
+    "duree": 110,
+    "langue": "fr",
+    "classification_age": "13+",
+    "date_sortie": "2026-08-15",
+    "affiche_url": "https://example.com/affiches/exemple.jpg",
+    "genres": [{"id": 1, "nom": "Action"}]
+  },
+  "salle": 2,
+  "salle_nom": "Salle 1",
+  "cinema_id": 1,
+  "cinema_nom": "Cinema Central",
+  "cinema_ville": "Kinshasa",
+  "date": "2026-10-20",
+  "heure_debut": "18:30:00",
+  "heure_fin": "20:20:00",
+  "prix": "8.50",
+  "devise": "USD",
+  "places_disponibles": 120,
+  "mode_billetterie": "reservation_sur_place",
+  "lien_billetterie": ""
+}
+```
+
+Filtres facultatifs (combinables) : `genre` (identifiant du genre du film), `date` (date exacte), `date_debut` et `date_fin` (bornes inclusives au format `AAAA-MM-JJ`), `cinema` (identifiant du cinema). Une date invalide ou une date de debut posterieure a la date de fin retourne `400`.
+
 ### Reservation - POST `/api/reservations/`
 
 Disponible uniquement pour une seance en mode `reservation_sur_place`.
@@ -209,6 +250,41 @@ Disponible uniquement pour une seance en mode `reservation_sur_place`.
 
 Le serveur calcule prix unitaire, total, reference et statut. La reservation demarre en `en_attente`, diminue atomiquement le stock et ne comporte pas de frais de service. Le total correspond au montant a regler sur place. Les champs calcules ne doivent pas etre envoyes. Une reservation en attente peut etre annulee via `/api/reservations/{id}/annuler/`. Les reservations pour une seance en mode `lien_externe` sont refusees (`400`).
 
+La reponse expose aussi `seance_details`, contenant les memes informations de film, cinema, salle, date/heure, mode de billetterie et devise que la route de lecture des seances. La `reference` UUID est le numero a afficher ou scanner sur le billet; elle est generee par le serveur. Exemple (champs representatifs) :
+
+```json
+{
+  "id": 7,
+  "reference": "bdbf8a90-6865-47c2-8ad6-ef632ed0cfa9",
+  "utilisateur": 3,
+  "seance": 12,
+  "seance_details": {
+    "id": 12,
+    "film": 4,
+    "film_details": {"id": 4, "titre": "Exemple de film", "affiche_url": ""},
+    "salle": 2,
+    "salle_nom": "Salle 1",
+    "cinema_id": 1,
+    "cinema_nom": "Cinema Central",
+    "cinema_ville": "Kinshasa",
+    "date": "2026-10-20",
+    "heure_debut": "18:30:00",
+    "heure_fin": "20:20:00",
+    "prix": "8.50",
+    "devise": "USD",
+    "mode_billetterie": "reservation_sur_place",
+    "lien_billetterie": ""
+  },
+  "nb_places": 2,
+  "prix_unitaire": "8.50",
+  "frais_service": "0.00",
+  "prix_total": "17.00",
+  "devise": "USD",
+  "statut": "en_attente",
+  "date_reservation": "2026-10-14T21:30:00Z"
+}
+```
+
 ### Recommandations - GET `/api/films/recommandations/`
 
 Cette route demande un JWT et utilise les preferences definies dans `/api/mes-preferences-genres/`. Elle ne retourne que les films ayant une seance future dans un cinema actif avec des places disponibles; les films sont classes selon le poids des genres preferes. En l'absence de preferences correspondantes, le nombre de seances disponibles sert de critere secondaire.
@@ -218,6 +294,22 @@ Chaque resultat reprend les champs du film et ajoute `score_recommandation` (ent
 ### Notification lue - POST `/api/notifications/{id}/marquer_lue/`
 
 Pas de corps requis. Un `PATCH /api/notifications/{id}/` avec `{"lu": true}` convient aussi.
+
+Une notification peut contenir `ressource_type` et `ressource_id` (les deux sont presents ensemble ou tous deux vides) pour permettre a l'application d'ouvrir l'ecran cible. Valeurs connues de `ressource_type` : `cinema`, `film`, `seance`, `reservation`. Les notifications de nouvelle seance lient deja la seance publiee.
+
+### Enregistrer un appareil pour les notifications push
+
+`POST /api/mes-appareils/` enregistre ou actualise le jeton FCM du compte connecte. Le jeton ne peut pas etre reutilise par un autre compte.
+
+```json
+{
+  "token": "<jeton-fcm-fourni-par-le-sdk-mobile>",
+  "plateforme": "android",
+  "nom_appareil": "Pixel"
+}
+```
+
+`plateforme` accepte `android`, `ios` ou `web`. `GET /api/mes-appareils/` ne retourne que les appareils du compte connecte. `DELETE /api/mes-appareils/{id}/` desactive l'inscription en supprimant le jeton (par exemple a la deconnexion). Le backend stocke les jetons, mais n'envoie pas encore de push : les identifiants et la configuration du service Firebase Admin restent a fournir. Les notifications in-app existantes continuent de fonctionner.
 
 ### Suivre un cinema - POST `/api/mes-suivis/`
 

@@ -84,6 +84,7 @@ class Film(models.Model):
     langue = models.CharField(max_length=50, blank=True)
     classification_age = models.CharField(max_length=30, blank=True)
     date_sortie = models.DateField(null=True, blank=True)
+    affiche_url = models.URLField(blank=True)
     tmdb_id = models.PositiveBigIntegerField(unique=True, null=True, blank=True)
     source = models.CharField(max_length=10, choices=Source.choices, default=Source.MANUEL)
     genres = models.ManyToManyField("Genre", blank=True, related_name="films")
@@ -207,16 +208,36 @@ class Paiement(models.Model):
 
 
 class Notification(models.Model):
+    class TypeRessource(models.TextChoices):
+        CINEMA = "cinema", "Cinema"
+        FILM = "film", "Film"
+        SEANCE = "seance", "Seance"
+        RESERVATION = "reservation", "Reservation"
+
     utilisateur = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications")
     cinema = models.ForeignKey(MaisonCinema, on_delete=models.CASCADE, null=True, blank=True, related_name="notifications")
     type = models.CharField(max_length=50)
     titre = models.CharField(max_length=150)
     message = models.TextField()
+    ressource_type = models.CharField(max_length=20, choices=TypeRessource.choices, blank=True)
+    ressource_id = models.PositiveBigIntegerField(null=True, blank=True)
     lu = models.BooleanField(default=False)
     date_envoi = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ("-date_envoi",)
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(ressource_type="", ressource_id__isnull=True)
+                    | (
+                        ~models.Q(ressource_type="")
+                        & models.Q(ressource_id__isnull=False)
+                    )
+                ),
+                name="notification_resource_type_and_id_match",
+            )
+        ]
 
 
 class CinemaFollow(models.Model):
@@ -235,3 +256,28 @@ class UserGenrePreference(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=("utilisateur", "genre"), name="unique_user_genre_preference")]
+
+
+class DeviceRegistration(models.Model):
+    class Platform(models.TextChoices):
+        ANDROID = "android", "Android"
+        IOS = "ios", "iOS"
+        WEB = "web", "Web"
+
+    utilisateur = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="appareils",
+    )
+    token = models.CharField(max_length=4096, unique=True)
+    plateforme = models.CharField(max_length=10, choices=Platform.choices)
+    nom_appareil = models.CharField(max_length=100, blank=True)
+    actif = models.BooleanField(default=True)
+    date_creation = models.DateTimeField(auto_now_add=True)
+    date_modification = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-date_modification",)
+
+    def __str__(self):
+        return f"{self.utilisateur.email} - {self.plateforme}"

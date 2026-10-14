@@ -1,6 +1,6 @@
 ﻿from django.contrib import admin
 
-from .models import Abonnement, CinemaFollow, DemandeFilm, Film, Genre, MaisonCinema, Notification, Reservation, Salle, Seance, UserGenrePreference
+from .models import Abonnement, CinemaFollow, DemandeFilm, DeviceRegistration, Film, Genre, MaisonCinema, Notification, Reservation, Salle, Seance, UserGenrePreference
 
 
 class SalleInline(admin.TabularInline):
@@ -75,6 +75,14 @@ class NotificationAdmin(admin.ModelAdmin):
 @admin.register(CinemaFollow)
 class CinemaFollowAdmin(admin.ModelAdmin):
     list_display = ("utilisateur", "cinema", "notifications_activees")
+
+
+@admin.register(DeviceRegistration)
+class DeviceRegistrationAdmin(admin.ModelAdmin):
+    list_display = ("utilisateur", "plateforme", "nom_appareil", "actif", "date_modification")
+    list_filter = ("plateforme", "actif")
+    search_fields = ("utilisateur__email", "nom_appareil")
+    readonly_fields = ("token", "date_creation", "date_modification")
 
 
 @admin.register(UserGenrePreference)

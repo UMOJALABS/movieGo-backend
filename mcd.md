@@ -51,6 +51,7 @@ Modèle Conceptuel de Données (formalisme Merise) de l'application MovieGo.
 - langue
 - classification_age
 - date_sortie
+- affiche_url *(URL facultative)*
 - tmdb_id *(référence externe TMDB, unique, null si film ajouté manuellement)*
 - source (tmdb / manuel)
 - ajouté_par *(admin qui a créé/validé la fiche)*
@@ -80,6 +81,7 @@ Modèle Conceptuel de Données (formalisme Merise) de l'application MovieGo.
 - places_disponibles
 - mode_billetterie (reservation_sur_place / lien_externe)
 - lien_billetterie *(URL facultative; obligatoire si le mode est externe)*
+- devise *(USD pour le prix de la seance et les reservations)*
 
 **RESERVATION**
 - `id_reservation` (identifiant)
@@ -105,8 +107,18 @@ Modèle Conceptuel de Données (formalisme Merise) de l'application MovieGo.
 - type
 - titre
 - message
+- ressource_type / ressource_id *(cible facultative, renseignee ensemble)*
 - lu (oui/non)
 - date_envoi
+
+**APPAREIL** *(inscription aux notifications push)*
+- `id_appareil` (identifiant)
+- jeton_fcm (unique)
+- plateforme (android / ios / web)
+- nom_appareil
+- actif
+- date_creation
+- date_modification
 
 ---
 
@@ -154,6 +166,7 @@ erDiagram
     UTILISATEUR }o--o{ MAISON_CINEMA : suit
     UTILISATEUR }o--o{ GENRE : prefere
     UTILISATEUR ||--o{ NOTIFICATION : recoit
+    UTILISATEUR ||--o{ APPAREIL : enregistre
     MAISON_CINEMA |o--o{ NOTIFICATION : concerne
     MAISON_CINEMA ||--o{ DEMANDE_FILM : soumet
     UTILISATEUR |o--o{ DEMANDE_FILM : traite
@@ -228,7 +241,15 @@ erDiagram
         int id_notification PK
         string type
         string titre
+        string ressource_type
+        int ressource_id
         bool lu
+    }
+    APPAREIL {
+        int id_appareil PK
+        string jeton_fcm UK
+        string plateforme
+        bool actif
     }
 ```
 
