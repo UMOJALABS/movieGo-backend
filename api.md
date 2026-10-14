@@ -89,12 +89,14 @@ Pour un detail, remplacer `{id}` par l'identifiant renvoye par l'API. Sauf indic
 | Demandes de films | `/api/demandes-films/` | Gestionnaire pour ses cinemas; admin pour toutes les demandes |
 | Seances | `/api/seances/` | Lecture publique des seances futures des cinemas actifs; gestionnaire proprietaire ou admin |
 | Reservations | `/api/reservations/` | Utilisateur authentifie; chaque utilisateur voit ses reservations, admin les voit toutes |
-| Paiements | `/api/paiements/` | Lecture des paiements lies a ses reservations ou abonnements; creation authentifiee; modification admin |
+| Recommandations | `/api/films/recommandations/` | Utilisateur authentifie; films disponibles classes selon ses preferences de genres |
 | Notifications | `/api/notifications/` | Utilisateur authentifie, chaque utilisateur voit ses notifications |
 | Cinemas suivis | `/api/mes-suivis/` | JWT obligatoire, donnees du compte courant seulement |
 | Preferences de genres | `/api/mes-preferences-genres/` | JWT obligatoire, donnees du compte courant seulement |
 
 Les actions supplementaires sont `POST /api/demandes-films/{id}/approuver/`, `POST /api/demandes-films/{id}/rejeter/`, `POST /api/reservations/{id}/annuler/` et `POST /api/notifications/{id}/marquer_lue/`.
+
+Les routes de paiement ne sont pas exposees tant qu'un agregateur n'est pas integre. Les anciens enregistrements de paiement restent conserves dans la base.
 
 ## 4. Corps des requetes principaux
 
@@ -180,44 +182,38 @@ Un admin traite la demande avec `POST /api/demandes-films/{id}/approuver/` ou `P
 
 ### Seance - POST `/api/seances/`
 
-Un gestionnaire programme uniquement dans ses salles. Le nombre de places disponibles est initialise a la capacite de la salle et ne doit pas etre envoye.
+Un gestionnaire programme uniquement dans ses salles. Le nombre de places disponibles est initialise a la capacite de la salle et ne doit pas etre envoye. Le mode par defaut est la reservation avec paiement sur place.
 
 ```json
 {
   "film": 1,
   "salle": 1,
-  "date": "2026-10-12",
+  "date": "2026-10-20",
   "heure_debut": "18:30:00",
   "heure_fin": "20:20:00",
-  "prix": "8.50"
+  "prix": "8.50",
+  "mode_billetterie": "lien_externe",
+  "lien_billetterie": "https://billetterie.example.com/seance/1"
 }
 ```
 
-La date doit etre future ou aujourd'hui, l'heure de fin apres l'heure de debut, et les seances de la meme salle ne peuvent pas se chevaucher. Les personnes qui suivent le cinema avec notifications activees recoivent une notification lors de la publication d'une seance.
+`mode_billetterie` accepte `lien_externe` ou `reservation_sur_place`. Le lien est obligatoire en mode `lien_externe`; les utilisateurs le suivent pour acheter leurs billets sur le site du gestionnaire. En mode `reservation_sur_place`, aucun lien n'est requis et les places sont reservees dans MovieGo, a payer au cinema. La date doit etre future ou aujourd'hui, l'heure de fin apres l'heure de debut, et les seances de la meme salle ne peuvent pas se chevaucher. Les personnes qui suivent le cinema avec notifications activees recoivent une notification lors de la publication d'une seance.
 
 ### Reservation - POST `/api/reservations/`
+
+Disponible uniquement pour une seance en mode `reservation_sur_place`.
 
 ```json
 {"seance": 1, "nb_places": 2}
 ```
 
-Le serveur calcule prix unitaire, frais de service (0,50 par place), total, reference et statut. La reservation demarre en `en_attente` et diminue le stock de places. Les champs calcules ne doivent pas etre envoyes. Une reservation en attente peut etre annulee via `/api/reservations/{id}/annuler/`; la reservation payee est confirmee quand son paiement passe a `reussi`.
+Le serveur calcule prix unitaire, total, reference et statut. La reservation demarre en `en_attente`, diminue atomiquement le stock et ne comporte pas de frais de service. Le total correspond au montant a regler sur place. Les champs calcules ne doivent pas etre envoyes. Une reservation en attente peut etre annulee via `/api/reservations/{id}/annuler/`. Les reservations pour une seance en mode `lien_externe` sont refusees (`400`).
 
-### Paiement - POST `/api/paiements/`
+### Recommandations - GET `/api/films/recommandations/`
 
-Pour des billets :
+Cette route demande un JWT et utilise les preferences definies dans `/api/mes-preferences-genres/`. Elle ne retourne que les films ayant une seance future dans un cinema actif avec des places disponibles; les films sont classes selon le poids des genres preferes. En l'absence de preferences correspondantes, le nombre de seances disponibles sert de critere secondaire.
 
-```json
-{"type": "billet", "reservation": 1}
-```
-
-Pour un abonnement (le gestionnaire doit gerer le cinema associe) :
-
-```json
-{"type": "abonnement", "abonnement": 1}
-```
-
-Le serveur calcule `montant` et cree un paiement `en_attente`. Un administrateur met ensuite a jour son statut vers `reussi`, `echoue` ou `rembourse` apres traitement externe. Aucun fournisseur de paiement n'est branche au projet; ne pas presenter le statut `reussi` comme un encaissement effectif sans cette integration.
+Chaque resultat reprend les champs du film et ajoute `score_recommandation` (entre 0 et 1) et `genres_correspondants` (noms des genres preferes qui correspondent). Une liste vide signifie qu'aucun film actuellement disponible ne peut etre recommande.
 
 ### Notification lue - POST `/api/notifications/{id}/marquer_lue/`
 

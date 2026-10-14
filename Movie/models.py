@@ -133,6 +133,10 @@ class DemandeFilm(models.Model):
 
 
 class Seance(models.Model):
+    class ModeBilletterie(models.TextChoices):
+        RESERVATION_SUR_PLACE = "reservation_sur_place", "Reservation avec paiement sur place"
+        LIEN_EXTERNE = "lien_externe", "Billetterie externe"
+
     film = models.ForeignKey(Film, on_delete=models.PROTECT, related_name="seances")
     salle = models.ForeignKey(Salle, on_delete=models.CASCADE, related_name="seances")
     date = models.DateField()
@@ -140,6 +144,12 @@ class Seance(models.Model):
     heure_fin = models.TimeField()
     prix = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
     places_disponibles = models.PositiveIntegerField()
+    mode_billetterie = models.CharField(
+        max_length=24,
+        choices=ModeBilletterie.choices,
+        default=ModeBilletterie.RESERVATION_SUR_PLACE,
+    )
+    lien_billetterie = models.URLField(blank=True)
 
     class Meta:
         ordering = ("date", "heure_debut")
@@ -225,4 +235,3 @@ class UserGenrePreference(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=("utilisateur", "genre"), name="unique_user_genre_preference")]
-

@@ -32,13 +32,13 @@ Toutes les routes sont sous `/api/`. Les endpoints de lecture des cinemas, films
 | Abonnements | `abonnements/` |
 | Films et genres | `films/`, `genres/` |
 | Demandes de film | `demandes-films/`, `demandes-films/{id}/approuver/`, `demandes-films/{id}/rejeter/` |
-| Seances | `seances/` |
+| Seances | `seances/` (billetterie externe ou reservation avec paiement sur place) |
 | Reservations | `reservations/`, `reservations/{id}/annuler/` |
-| Paiements | `paiements/` |
+| Recommandations | `films/recommandations/` |
 | Notifications | `notifications/`, `notifications/{id}/marquer_lue/` |
 | Cinemas suivis / genres preferes | `mes-suivis/`, `mes-preferences-genres/` |
 
-La reservation diminue atomiquement le nombre de places. Les frais de service sont fixes a 0,50 par place. Une reservation est confirmee quand un administrateur marque son paiement comme reussi. Les paiements peuvent etre enregistres en attente, mais aucun prestataire de paiement en ligne n'est configure. L'import TMDB est accepte via `tmdb_id` et les donnees envoyees a `films/`; aucune cle TMDB ni recherche distante n'est configuree.
+Pour chaque seance, le gestionnaire choisit une billetterie externe (`mode_billetterie: "lien_externe"` avec `lien_billetterie`) ou une reservation limitee avec paiement sur place (`mode_billetterie: "reservation_sur_place"`). Une reservation reserve atomiquement les places et son montant correspond au prix des billets, sans frais de service. Les routes de paiement sont desactivees jusqu'a l'integration d'un agregateur; les donnees de paiement existantes sont conservees. `GET /api/films/recommandations/` propose aux utilisateurs connectes des films disponibles selon leurs preferences de genres. L'import TMDB reste manuel via `tmdb_id`; aucune cle TMDB ni recherche distante n'est configuree.
 
 ## Base de donnees
 

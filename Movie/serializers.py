@@ -4,7 +4,7 @@ from django.utils import timezone
 
 from .models import (
     Abonnement, CinemaFollow, DemandeFilm, Film, Genre, MaisonCinema,
-    Notification, Paiement, Reservation, Salle, Seance, UserGenrePreference,
+    Notification, Reservation, Salle, Seance, UserGenrePreference,
 )
 
 
@@ -81,6 +81,22 @@ class FilmSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class FilmRecommendationSerializer(FilmSerializer):
+    score_recommandation = serializers.FloatField(read_only=True)
+    genres_correspondants = serializers.ListField(
+        child=serializers.CharField(),
+        read_only=True,
+    )
+
+    class Meta(FilmSerializer.Meta):
+        fields = (
+            "id", "titre", "description", "duree", "langue",
+            "classification_age", "date_sortie", "tmdb_id", "source",
+            "genres", "ajoute_par", "score_recommandation",
+            "genres_correspondants",
+        )
+
+
 class DemandeFilmSerializer(serializers.ModelSerializer):
     class Meta:
         model = DemandeFilm
@@ -108,8 +124,34 @@ class SeanceSerializer(serializers.ModelSerializer):
         fin = attrs.get("heure_fin", getattr(self.instance, "heure_fin", None))
         date = attrs.get("date", getattr(self.instance, "date", None))
         places = attrs.get("places_disponibles", getattr(self.instance, "places_disponibles", 0))
+        mode_billetterie = attrs.get(
+            "mode_billetterie",
+            getattr(self.instance, "mode_billetterie", Seance.ModeBilletterie.RESERVATION_SUR_PLACE),
+        )
+        lien_billetterie = attrs.get(
+            "lien_billetterie",
+            getattr(self.instance, "lien_billetterie", ""),
+        )
         if not (user.is_staff or user.role == "admin") and salle and salle.cinema.gestionnaire_id != user.pk:
             raise serializers.ValidationError({"salle": "Vous ne pouvez programmer que dans vos salles."})
+        if mode_billetterie == Seance.ModeBilletterie.LIEN_EXTERNE and not lien_billetterie:
+            raise serializers.ValidationError({
+                "lien_billetterie": "Un lien de billetterie est obligatoire pour ce mode."
+            })
+        if (
+            mode_billetterie == Seance.ModeBilletterie.RESERVATION_SUR_PLACE
+            and attrs.get("lien_billetterie")
+        ):
+            raise serializers.ValidationError({
+                "lien_billetterie": "Ce lien ne peut etre utilise qu'avec une billetterie externe."
+            })
+        if (
+            self.instance
+            and mode_billetterie == Seance.ModeBilletterie.RESERVATION_SUR_PLACE
+            and self.instance.mode_billetterie != mode_billetterie
+            and "lien_billetterie" not in attrs
+        ):
+            attrs["lien_billetterie"] = ""
         if debut and fin and fin <= debut:
             raise serializers.ValidationError({"heure_fin": "L'heure de fin doit suivre l'heure de debut."})
         if date and date < timezone.localdate():
@@ -131,43 +173,12 @@ class ReservationSerializer(serializers.ModelSerializer):
         fields = "__all__"
         read_only_fields = ("id", "reference", "utilisateur", "prix_unitaire", "frais_service", "prix_total", "statut", "date_reservation")
 
-
-class PaiementSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Paiement
-        fields = "__all__"
-        read_only_fields = ("id", "montant", "date_paiement")
-
-    def get_fields(self):
-        fields = super().get_fields()
-        user = self.context["request"].user
-        is_admin = user.is_staff or user.role == "admin"
-        if not is_admin:
-            fields["statut"].read_only = True
-            fields["reference_transaction"].read_only = True
-        return fields
-
     def validate(self, attrs):
-        payment_type = attrs.get("type", getattr(self.instance, "type", None))
-        reservation = attrs.get("reservation", getattr(self.instance, "reservation", None))
-        abonnement = attrs.get("abonnement", getattr(self.instance, "abonnement", None))
-        if (reservation is None) == (abonnement is None):
-            raise serializers.ValidationError("Un paiement doit concerner soit une reservation, soit un abonnement.")
-        if payment_type == Paiement.Type.BILLET and (reservation is None or abonnement is not None):
-            raise serializers.ValidationError({"type": "Un paiement de billet doit etre lie a une reservation."})
-        if payment_type == Paiement.Type.ABONNEMENT and (abonnement is None or reservation is not None):
-            raise serializers.ValidationError({"type": "Un paiement d'abonnement doit etre lie a un abonnement."})
-        user = self.context["request"].user
-        if reservation and not (user.is_staff or user.role == "admin") and reservation.utilisateur_id != user.pk:
-            raise serializers.ValidationError({"reservation": "Ce paiement ne peut concerner que vos reservations."})
-        if abonnement and not (user.is_staff or user.role == "admin") and abonnement.cinema.gestionnaire_id != user.pk:
-            raise serializers.ValidationError({"abonnement": "Vous ne pouvez payer que les abonnements de vos cinemas."})
-        if reservation and reservation.statut == Reservation.Statut.ANNULEE:
-            raise serializers.ValidationError({"reservation": "Une reservation annulee ne peut pas etre payee."})
-        montant_cible = reservation.prix_total if reservation else abonnement.prix
-        montant = attrs.get("montant", getattr(self.instance, "montant", None))
-        if montant is not None and montant != montant_cible:
-            raise serializers.ValidationError({"montant": "Le montant doit correspondre au montant associe."})
+        seance = attrs.get("seance", getattr(self.instance, "seance", None))
+        if seance and seance.mode_billetterie != Seance.ModeBilletterie.RESERVATION_SUR_PLACE:
+            raise serializers.ValidationError({
+                "seance": "Cette seance utilise une billetterie externe et ne peut pas etre reservee ici."
+            })
         return attrs
 
 

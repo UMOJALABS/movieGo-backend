@@ -78,6 +78,8 @@ Modèle Conceptuel de Données (formalisme Merise) de l'application MovieGo.
 - heure_fin
 - prix
 - places_disponibles
+- mode_billetterie (reservation_sur_place / lien_externe)
+- lien_billetterie *(URL facultative; obligatoire si le mode est externe)*
 
 **RESERVATION**
 - `id_reservation` (identifiant)
@@ -96,6 +98,7 @@ Modèle Conceptuel de Données (formalisme Merise) de l'application MovieGo.
 - statut
 - référence_transaction
 - date_paiement
+*(Traitement des paiements temporairement desactive; les donnees existantes sont conservees en attendant l'integration d'un agregateur.)*
 
 **NOTIFICATION**
 - `id_notification` (identifiant)
@@ -234,7 +237,7 @@ erDiagram
 ## 4. Notes de lecture
 
 - **RESERVATION** est une entité-association issue de la relation ternaire *UTILISATEUR – SEANCE*, avec ses propres attributs (nb_places, prix_total, statut).
-- **PAIEMENT** est volontairement générique : il règle soit un `ABONNEMENT` (revenu MovieGo côté salles), soit une `RESERVATION` (futurs frais de 0,50$ par billet payé en ligne) — d'où les cardinalités (0,1) côté abonnement/réservation.
+- **PAIEMENT** demeure dans le schéma pour conserver l'historique, mais son traitement est désactivé en attendant un agrégateur. Les réservations actuelles sont payées au cinéma ou via un lien de billetterie externe géré par le cinéma.
 - **SUIT** et **PRÉFÈRE** sont deux associations *plusieurs-à-plusieurs* : la première alimente les notifications, la seconde (avec l'attribut `score`) alimente le moteur de recommandation à partir de l'historique de réservations.
 - Ce MCD correspond directement au schéma Django déjà produit (`models.py`) — chaque entité ≈ un modèle, chaque association avec attributs ≈ une table intermédiaire ou un modèle dédié (ex: `Booking`, `Payment`, `CinemaFollow`, `UserGenrePreference`).
 

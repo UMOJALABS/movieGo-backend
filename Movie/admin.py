@@ -1,6 +1,6 @@
 ﻿from django.contrib import admin
 
-from .models import Abonnement, CinemaFollow, DemandeFilm, Film, Genre, MaisonCinema, Notification, Paiement, Reservation, Salle, Seance, UserGenrePreference
+from .models import Abonnement, CinemaFollow, DemandeFilm, Film, Genre, MaisonCinema, Notification, Reservation, Salle, Seance, UserGenrePreference
 
 
 class SalleInline(admin.TabularInline):
@@ -63,13 +63,6 @@ class ReservationAdmin(admin.ModelAdmin):
     list_filter = ("statut", "date_reservation")
     search_fields = ("reference", "utilisateur__email")
     readonly_fields = ("reference", "date_reservation")
-
-
-@admin.register(Paiement)
-class PaiementAdmin(admin.ModelAdmin):
-    list_display = ("type", "montant", "statut", "reference_transaction", "date_paiement")
-    list_filter = ("type", "statut")
-    search_fields = ("reference_transaction",)
 
 
 @admin.register(Notification)

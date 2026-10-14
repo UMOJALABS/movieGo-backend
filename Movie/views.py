@@ -1,6 +1,6 @@
 from decimal import Decimal
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import Count, F, Q
 from django.utils import timezone
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -8,9 +8,9 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 
-from .models import Abonnement, CinemaFollow, DemandeFilm, Film, Genre, MaisonCinema, Notification, Paiement, Reservation, Salle, Seance, UserGenrePreference
+from .models import Abonnement, CinemaFollow, DemandeFilm, Film, Genre, MaisonCinema, Notification, Reservation, Salle, Seance, UserGenrePreference
 from .permissions import AdminRolePermission, CinemaAccessPermission, ManagerOwnedDataPermission, is_admin_user
-from .serializers import AbonnementSerializer, CinemaFollowSerializer, DemandeFilmSerializer, FilmSerializer, GenreSerializer, MaisonCinemaSerializer, NotificationSerializer, PaiementSerializer, ReservationSerializer, SalleSerializer, SeanceSerializer, UserGenrePreferenceSerializer
+from .serializers import AbonnementSerializer, CinemaFollowSerializer, DemandeFilmSerializer, FilmRecommendationSerializer, FilmSerializer, GenreSerializer, MaisonCinemaSerializer, NotificationSerializer, ReservationSerializer, SalleSerializer, SeanceSerializer, UserGenrePreferenceSerializer
 
 
 class ManagerOrAdminPermission(IsAuthenticated):
@@ -65,6 +65,66 @@ class FilmViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(ajoute_par=self.request.user)
+
+    @action(detail=False, methods=["get"], permission_classes=[IsAuthenticated])
+    def recommandations(self, request):
+        aujourd_hui = timezone.localdate()
+        seances_futures = (
+            Q(seances__date__gt=aujourd_hui)
+            | Q(
+                seances__date=aujourd_hui,
+                seances__heure_debut__gte=timezone.localtime().time(),
+            )
+        )
+        films = (
+            Film.objects.annotate(
+                nombre_seances_disponibles=Count(
+                    "seances",
+                    filter=(
+                        seances_futures
+                        & Q(seances__places_disponibles__gt=0)
+                        & Q(seances__salle__cinema__actif=True)
+                    ),
+                    distinct=True,
+                )
+            )
+            .filter(nombre_seances_disponibles__gt=0)
+            .prefetch_related("genres")
+        )
+        preferences = {
+            preference.genre_id: preference.score
+            for preference in UserGenrePreference.objects.filter(utilisateur=request.user)
+        }
+        poids_total = sum(preferences.values())
+        recommandations = []
+        for film in films:
+            genres_correspondants = [
+                genre.nom
+                for genre in film.genres.all()
+                if preferences.get(genre.pk, 0) > 0
+            ]
+            score = (
+                sum(preferences[genre.pk] for genre in film.genres.all() if genre.pk in preferences)
+                / poids_total
+                if poids_total
+                else 0
+            )
+            film.score_recommandation = score
+            film.genres_correspondants = genres_correspondants
+            recommandations.append(film)
+        recommandations.sort(
+            key=lambda film: (
+                -film.score_recommandation,
+                -film.nombre_seances_disponibles,
+                film.titre.casefold(),
+            )
+        )
+        serializer = FilmRecommendationSerializer(
+            recommandations,
+            many=True,
+            context=self.get_serializer_context(),
+        )
+        return Response(serializer.data)
 
 
 class GenreViewSet(viewsets.ModelViewSet):
@@ -171,7 +231,7 @@ class ReservationViewSet(viewsets.ModelViewSet):
         )
         if not updated:
             raise ValidationError({"nb_places": "Il ne reste pas assez de places."})
-        frais = Decimal("0.50") * places
+        frais = Decimal("0.00")
         serializer.save(utilisateur=self.request.user, prix_unitaire=seance.prix, frais_service=frais, prix_total=seance.prix * places + frais)
 
     @action(detail=True, methods=["post"])
@@ -187,9 +247,6 @@ class ReservationViewSet(viewsets.ModelViewSet):
             pk=reservation.pk, statut=Reservation.Statut.EN_ATTENTE
         ).update(statut=Reservation.Statut.ANNULEE)
         if cancelled:
-            Paiement.objects.filter(
-                reservation=reservation, statut=Paiement.Statut.EN_ATTENTE
-            ).update(statut=Paiement.Statut.ECHOUE)
             Seance.objects.filter(pk=reservation.seance_id).update(
                 places_disponibles=F("places_disponibles") + reservation.nb_places
             )
@@ -197,50 +254,6 @@ class ReservationViewSet(viewsets.ModelViewSet):
         else:
             reservation.refresh_from_db()
         return Response(self.get_serializer(reservation).data)
-
-
-class PaiementViewSet(viewsets.ModelViewSet):
-    serializer_class = PaiementSerializer
-    permission_classes = (IsAuthenticated,)
-
-    def get_queryset(self):
-        qs = Paiement.objects.select_related("reservation__utilisateur", "abonnement__cinema")
-        if is_admin_user(self.request.user):
-            return qs
-        return qs.filter(Q(reservation__utilisateur=self.request.user) | Q(abonnement__cinema__gestionnaire=self.request.user))
-
-    def get_permissions(self):
-        if self.action == "create":
-            return [IsAuthenticated()]
-        if self.request.method not in ("GET", "HEAD", "OPTIONS"):
-            return [AdminRolePermission()]
-        return super().get_permissions()
-
-    @transaction.atomic
-    def perform_create(self, serializer):
-        target = serializer.validated_data.get("reservation") or serializer.validated_data.get("abonnement")
-        montant = target.prix_total if isinstance(target, Reservation) else target.prix
-        paiement = serializer.save(montant=montant, statut=Paiement.Statut.EN_ATTENTE)
-        if paiement.statut == Paiement.Statut.REUSSI and paiement.reservation_id:
-            paiement.reservation.statut = Reservation.Statut.CONFIRMEE
-            paiement.reservation.save(update_fields=("statut",))
-
-    @transaction.atomic
-    def perform_update(self, serializer):
-        paiement = serializer.save()
-        if paiement.statut == Paiement.Statut.REUSSI and paiement.reservation_id:
-            paiement.reservation.statut = Reservation.Statut.CONFIRMEE
-            paiement.reservation.save(update_fields=("statut",))
-        elif paiement.statut in (Paiement.Statut.ECHOUE, Paiement.Statut.REMBOURSE) and paiement.reservation_id:
-            reservation = paiement.reservation
-            cancelled = Reservation.objects.filter(
-                pk=reservation.pk,
-                statut__in=(Reservation.Statut.EN_ATTENTE, Reservation.Statut.CONFIRMEE),
-            ).update(statut=Reservation.Statut.ANNULEE)
-            if cancelled and reservation.seance.date >= timezone.localdate():
-                Seance.objects.filter(pk=reservation.seance_id).update(
-                    places_disponibles=F("places_disponibles") + reservation.nb_places
-                )
 
 
 class NotificationViewSet(viewsets.ModelViewSet):
