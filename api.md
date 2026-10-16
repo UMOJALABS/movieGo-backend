@@ -16,6 +16,8 @@ Lancer Django avec `python manage.py runserver 0.0.0.0:8000` pour permettre l'ac
 
 Les noms de champs JSON sont ceux presentes ci-dessous (snake_case). Les relations sont envoyees sous forme d'identifiants entiers. Les listes sont des tableaux JSON simples, sans enveloppe `results` ni pagination configuree.
 
+Les fichiers image s'envoient avec `multipart/form-data` sur les routes `POST` ou `PATCH`; ne pas encoder l'image en JSON. Utiliser `profile_photo` pour le profil, `photo` pour un cinema ou une salle, et `affiche` pour un film. La reponse contient l'URL du fichier ou `null` si aucune image n'est definie.
+
 ## 2. Authentification
 
 Les routes privees attendent le JWT dans l'entete :
@@ -98,7 +100,7 @@ Pour un detail, remplacer `{id}` par l'identifiant renvoye par l'API. Sauf indic
 Les actions supplementaires sont `POST /api/demandes-films/{id}/approuver/`, `POST /api/demandes-films/{id}/rejeter/`, `POST /api/reservations/{id}/annuler/` et `POST /api/notifications/{id}/marquer_lue/`. Les routes de lecture du programme acceptent les filtres `genre`, `date`, `date_debut`, `date_fin` et `cinema`, par exemple `/api/seances/?genre=2&date_debut=2026-10-20&date_fin=2026-10-25`.
 
 Les routes de paiement ne sont pas exposees tant qu'un agregateur n'est pas integre. Les anciens enregistrements de paiement restent conserves dans la base.
-Tous les prix des seances et reservations sont exprimes en USD. Les champs de lecture `devise` valent `"USD"`; l'application ne doit pas deduire de devise autrement.
+Les seances acceptent `devise: "USD"` ou `devise: "CDF"`; USD est la valeur par defaut. Le prix saisi est dans la devise choisie, sans conversion automatique. Les reservations reprennent et conservent la devise de la seance. Une devise ne peut plus etre modifiee apres la creation d'une reservation. Les abonnements restent exprimes en USD.
 
 ## 4. Corps des requetes principaux
 
@@ -122,13 +124,15 @@ Droits : gestionnaire ou admin. Le gestionnaire est pris depuis le JWT.
 }
 ```
 
+Le champ image `photo` est facultatif et peut etre envoye au POST ou ajoute plus tard avec `PATCH /api/cinemas/{id}/` en `multipart/form-data`.
+
 ### Salle - POST `/api/salles/`
 
 ```json
 {"cinema": 1, "nom": "Salle 1", "capacite": 120}
 ```
 
-Le nom doit etre unique dans ce cinema.
+Le nom doit etre unique dans ce cinema. Une photo facultative peut etre envoyee sous le champ `photo`, au POST ou via `PATCH /api/salles/{id}/` en `multipart/form-data`.
 
 ### Abonnement - POST `/api/abonnements/`
 
@@ -144,7 +148,7 @@ Le nom doit etre unique dans ce cinema.
 ```
 
 `type_plan`: `mensuel` ou `annuel`. `statut`: `actif`, `expire` ou `annule`.
-La reponse inclut `devise: "USD"`, comme les reponses des seances et reservations.
+La reponse inclut toujours `devise: "USD"`; les abonnements ne prennent pas encore en charge CDF.
 
 ### Film TMDB - POST `/api/films/`
 
@@ -166,6 +170,7 @@ Un gestionnaire fournit un film TMDB; l'API ne fait pas elle-meme la recherche d
 ```
 
 `tmdb_id` est unique. `affiche_url` est facultatif; s'il est vide, l'application peut utiliser un visuel de remplacement avec les initiales du titre. `genres` est une liste d'identifiants deja presents dans `/api/genres/`.
+Une image de poster peut aussi etre televersee sous le champ `affiche` avec `multipart/form-data` au POST ou au `PATCH /api/films/{id}/`. Les reponses incluent `affiche` (URL ou `null`) ainsi que `affiche_url`, qui reste disponible pour les posters heberges ailleurs.
 
 ### Demande de film - POST `/api/demandes-films/`
 
@@ -203,6 +208,8 @@ Un gestionnaire programme uniquement dans ses salles. Le nombre de places dispon
 
 `mode_billetterie` accepte `lien_externe` ou `reservation_sur_place`. Le lien est obligatoire en mode `lien_externe`; les utilisateurs le suivent pour acheter leurs billets sur le site du gestionnaire. En mode `reservation_sur_place`, aucun lien n'est requis et les places sont reservees dans MovieGo, a payer au cinema. La date doit etre future ou aujourd'hui, l'heure de fin apres l'heure de debut, et les seances de la meme salle ne peuvent pas se chevaucher. Les personnes qui suivent le cinema avec notifications activees recoivent une notification lors de la publication d'une seance.
 
+`devise` accepte `USD` ou `CDF` et vaut `USD` par defaut. Saisir `prix` dans cette devise (par exemple `25000.00` avec `CDF`); le backend ne convertit pas les montants. Les photos du cinema et de la salle sont exposees par `cinema_photo` et `salle_photo` dans la reponse d'une seance.
+
 ### Lecture du programme - GET `/api/seances/`
 
 Les seances publiques exposent les metadonnees du film (`film_details`) et les informations de cinema (`cinema_id`, `cinema_nom`, `cinema_ville`) et de salle (`salle_nom`). L'identifiant relationnel `film` et l'identifiant `salle` restent disponibles. La lecture n'exige donc pas l'acces gestionnaire a `/api/salles/`.
@@ -220,13 +227,16 @@ Les seances publiques exposent les metadonnees du film (`film_details`) et les i
     "classification_age": "13+",
     "date_sortie": "2026-08-15",
     "affiche_url": "https://example.com/affiches/exemple.jpg",
+    "affiche": "http://localhost:8000/media/films/exemple.png",
     "genres": [{"id": 1, "nom": "Action"}]
   },
   "salle": 2,
   "salle_nom": "Salle 1",
+  "salle_photo": null,
   "cinema_id": 1,
   "cinema_nom": "Cinema Central",
   "cinema_ville": "Kinshasa",
+  "cinema_photo": null,
   "date": "2026-10-20",
   "heure_debut": "18:30:00",
   "heure_fin": "20:20:00",
@@ -250,7 +260,7 @@ Disponible uniquement pour une seance en mode `reservation_sur_place`.
 
 Le serveur calcule prix unitaire, total, reference et statut. La reservation demarre en `en_attente`, diminue atomiquement le stock et ne comporte pas de frais de service. Le total correspond au montant a regler sur place. Les champs calcules ne doivent pas etre envoyes. Une reservation en attente peut etre annulee via `/api/reservations/{id}/annuler/`. Les reservations pour une seance en mode `lien_externe` sont refusees (`400`).
 
-La reponse expose aussi `seance_details`, contenant les memes informations de film, cinema, salle, date/heure, mode de billetterie et devise que la route de lecture des seances. La `reference` UUID est le numero a afficher ou scanner sur le billet; elle est generee par le serveur. Exemple (champs representatifs) :
+La reponse expose aussi `seance_details`, contenant les memes informations de film, cinema, salle, date/heure, mode de billetterie et devise que la route de lecture des seances. La devise de la reservation est conservee meme si les informations de la seance changent. La `reference` UUID est le numero a afficher ou scanner sur le billet; elle est generee par le serveur. Exemple (champs representatifs) :
 
 ```json
 {

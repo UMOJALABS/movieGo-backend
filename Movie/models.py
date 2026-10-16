@@ -8,6 +8,7 @@ from django.db import models
 class MaisonCinema(models.Model):
     nom = models.CharField(max_length=150)
     description = models.TextField(blank=True)
+    photo = models.ImageField(upload_to="cinemas/", blank=True, null=True)
     adresse = models.CharField(max_length=255)
     ville = models.CharField(max_length=100)
     latitude = models.FloatField(null=True, blank=True)
@@ -34,6 +35,7 @@ class Salle(models.Model):
     cinema = models.ForeignKey(MaisonCinema, on_delete=models.CASCADE, related_name="salles")
     nom = models.CharField(max_length=100)
     capacite = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    photo = models.ImageField(upload_to="salles/", blank=True, null=True)
 
     class Meta:
         verbose_name = "salle"
@@ -85,6 +87,7 @@ class Film(models.Model):
     classification_age = models.CharField(max_length=30, blank=True)
     date_sortie = models.DateField(null=True, blank=True)
     affiche_url = models.URLField(blank=True)
+    affiche = models.ImageField(upload_to="films/", blank=True, null=True)
     tmdb_id = models.PositiveBigIntegerField(unique=True, null=True, blank=True)
     source = models.CharField(max_length=10, choices=Source.choices, default=Source.MANUEL)
     genres = models.ManyToManyField("Genre", blank=True, related_name="films")
@@ -134,6 +137,10 @@ class DemandeFilm(models.Model):
 
 
 class Seance(models.Model):
+    class Devise(models.TextChoices):
+        USD = "USD", "Dollar americain"
+        CDF = "CDF", "Franc congolais"
+
     class ModeBilletterie(models.TextChoices):
         RESERVATION_SUR_PLACE = "reservation_sur_place", "Reservation avec paiement sur place"
         LIEN_EXTERNE = "lien_externe", "Billetterie externe"
@@ -144,6 +151,7 @@ class Seance(models.Model):
     heure_debut = models.TimeField()
     heure_fin = models.TimeField()
     prix = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
+    devise = models.CharField(max_length=3, choices=Devise.choices, default=Devise.USD)
     places_disponibles = models.PositiveIntegerField()
     mode_billetterie = models.CharField(
         max_length=24,
@@ -173,6 +181,7 @@ class Reservation(models.Model):
     prix_unitaire = models.DecimalField(max_digits=10, decimal_places=2)
     frais_service = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     prix_total = models.DecimalField(max_digits=10, decimal_places=2)
+    devise = models.CharField(max_length=3, choices=Seance.Devise.choices, default=Seance.Devise.USD)
     statut = models.CharField(max_length=12, choices=Statut.choices, default=Statut.EN_ATTENTE)
     date_reservation = models.DateTimeField(auto_now_add=True)
 

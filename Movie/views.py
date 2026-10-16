@@ -278,7 +278,13 @@ class ReservationViewSet(viewsets.ModelViewSet):
         if not updated:
             raise ValidationError({"nb_places": "Il ne reste pas assez de places."})
         frais = Decimal("0.00")
-        serializer.save(utilisateur=self.request.user, prix_unitaire=seance.prix, frais_service=frais, prix_total=seance.prix * places + frais)
+        serializer.save(
+            utilisateur=self.request.user,
+            prix_unitaire=seance.prix,
+            frais_service=frais,
+            prix_total=seance.prix * places + frais,
+            devise=seance.devise,
+        )
 
     @action(detail=True, methods=["post"])
     @transaction.atomic

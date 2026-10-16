@@ -90,7 +90,8 @@ class FilmSummarySerializer(serializers.ModelSerializer):
         model = Film
         fields = (
             "id", "titre", "description", "duree", "langue",
-            "classification_age", "date_sortie", "affiche_url", "genres",
+            "classification_age", "date_sortie", "affiche_url", "affiche",
+            "genres",
         )
 
 
@@ -104,7 +105,8 @@ class FilmRecommendationSerializer(FilmSerializer):
     class Meta(FilmSerializer.Meta):
         fields = (
             "id", "titre", "description", "duree", "langue",
-            "classification_age", "date_sortie", "affiche_url", "tmdb_id", "source",
+            "classification_age", "date_sortie", "affiche_url", "affiche",
+            "tmdb_id", "source",
             "genres", "ajoute_par", "score_recommandation",
             "genres_correspondants",
         )
@@ -128,14 +130,16 @@ class SeanceSerializer(serializers.ModelSerializer):
     cinema_id = serializers.IntegerField(source="salle.cinema_id", read_only=True)
     cinema_nom = serializers.CharField(source="salle.cinema.nom", read_only=True)
     cinema_ville = serializers.CharField(source="salle.cinema.ville", read_only=True)
+    cinema_photo = serializers.ImageField(source="salle.cinema.photo", read_only=True)
     salle_nom = serializers.CharField(source="salle.nom", read_only=True)
-    devise = serializers.CharField(default="USD", read_only=True)
+    salle_photo = serializers.ImageField(source="salle.photo", read_only=True)
 
     class Meta:
         model = Seance
         fields = (
             "id", "film", "film_details", "salle", "salle_nom",
-            "cinema_id", "cinema_nom", "cinema_ville", "date",
+            "salle_photo", "cinema_id", "cinema_nom", "cinema_ville",
+            "cinema_photo", "date",
             "heure_debut", "heure_fin", "prix", "devise",
             "places_disponibles", "mode_billetterie", "lien_billetterie",
         )
@@ -148,6 +152,7 @@ class SeanceSerializer(serializers.ModelSerializer):
         debut = attrs.get("heure_debut", getattr(self.instance, "heure_debut", None))
         fin = attrs.get("heure_fin", getattr(self.instance, "heure_fin", None))
         date = attrs.get("date", getattr(self.instance, "date", None))
+        devise = attrs.get("devise", getattr(self.instance, "devise", Seance.Devise.USD))
         places = attrs.get("places_disponibles", getattr(self.instance, "places_disponibles", 0))
         mode_billetterie = attrs.get(
             "mode_billetterie",
@@ -159,6 +164,14 @@ class SeanceSerializer(serializers.ModelSerializer):
         )
         if not (user.is_staff or user.role == "admin") and salle and salle.cinema.gestionnaire_id != user.pk:
             raise serializers.ValidationError({"salle": "Vous ne pouvez programmer que dans vos salles."})
+        if (
+            self.instance
+            and devise != self.instance.devise
+            and self.instance.reservations.exists()
+        ):
+            raise serializers.ValidationError({
+                "devise": "La devise ne peut pas etre modifiee apres la creation d'une reservation."
+            })
         if mode_billetterie == Seance.ModeBilletterie.LIEN_EXTERNE and not lien_billetterie:
             raise serializers.ValidationError({
                 "lien_billetterie": "Un lien de billetterie est obligatoire pour ce mode."
@@ -194,7 +207,6 @@ class SeanceSerializer(serializers.ModelSerializer):
 
 class ReservationSerializer(serializers.ModelSerializer):
     seance_details = serializers.SerializerMethodField()
-    devise = serializers.CharField(default="USD", read_only=True)
 
     class Meta:
         model = Reservation

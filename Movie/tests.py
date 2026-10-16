@@ -1,9 +1,14 @@
+from io import BytesIO
+from tempfile import TemporaryDirectory
 from datetime import time, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from django.test.utils import override_settings
 from django.utils import timezone
+from PIL import Image
 from rest_framework.test import APIClient
 
 from .models import (
@@ -71,6 +76,103 @@ class MovieApiFeatureTests(TestCase):
             places_disponibles=self.salle.capacite,
             **kwargs,
         )
+
+    def make_image_upload(self, filename):
+        image = BytesIO()
+        Image.new("RGB", (1, 1)).save(image, format="PNG")
+        return SimpleUploadedFile(filename, image.getvalue(), content_type="image/png")
+
+    def test_cinema_room_and_film_images_can_be_uploaded_and_read(self):
+        self.client.force_authenticate(user=self.manager)
+
+        with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            response = self.client.patch(
+                f"/api/cinemas/{self.cinema.pk}/",
+                {"photo": self.make_image_upload("cinema.png")},
+                format="multipart",
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.data["photo"].endswith(".png"))
+            self.cinema.refresh_from_db()
+            self.assertTrue(self.cinema.photo.name.startswith("cinemas/"))
+            self.assertTrue(self.cinema.photo.storage.exists(self.cinema.photo.name))
+
+            response = self.client.patch(
+                f"/api/salles/{self.salle.pk}/",
+                {"photo": self.make_image_upload("salle.png")},
+                format="multipart",
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.data["photo"].endswith(".png"))
+            self.salle.refresh_from_db()
+            self.assertTrue(self.salle.photo.name.startswith("salles/"))
+            self.assertTrue(self.salle.photo.storage.exists(self.salle.photo.name))
+
+            response = self.client.post(
+                "/api/films/",
+                {
+                    "titre": "Film avec affiche",
+                    "tmdb_id": "987654",
+                    "source": Film.Source.TMDB,
+                    "affiche": self.make_image_upload("affiche.png"),
+                },
+                format="multipart",
+            )
+            self.assertEqual(response.status_code, 201)
+            self.assertTrue(response.data["affiche"].endswith(".png"))
+            film = Film.objects.get(pk=response.data["id"])
+            self.assertTrue(film.affiche.name.startswith("films/"))
+            self.assertTrue(film.affiche.storage.exists(film.affiche.name))
+
+            seance = self.create_seance(film)
+            response = self.client.get("/api/seances/")
+            screening = next(item for item in response.data if item["id"] == seance.pk)
+            self.assertTrue(screening["cinema_photo"].endswith(".png"))
+            self.assertTrue(screening["salle_photo"].endswith(".png"))
+            self.assertTrue(screening["film_details"]["affiche"].endswith(".png"))
+
+    def test_cdf_currency_is_selected_per_screening_and_saved_on_reservation(self):
+        self.client.force_authenticate(user=self.manager)
+        response = self.client.post(
+            "/api/seances/",
+            {
+                "film": self.film_action.pk,
+                "salle": self.salle.pk,
+                "date": self.date_seance.isoformat(),
+                "heure_debut": "18:00:00",
+                "heure_fin": "20:00:00",
+                "prix": "25000.00",
+                "devise": Seance.Devise.CDF,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["devise"], Seance.Devise.CDF)
+        seance_id = response.data["id"]
+
+        self.client.force_authenticate(user=self.client_user)
+        response = self.client.post(
+            "/api/reservations/",
+            {"seance": seance_id, "nb_places": 2},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["devise"], Seance.Devise.CDF)
+        self.assertEqual(response.data["prix_total"], "50000.00")
+        self.assertEqual(response.data["seance_details"]["devise"], Seance.Devise.CDF)
+        reservation = Reservation.objects.get(pk=response.data["id"])
+        self.assertEqual(reservation.devise, Seance.Devise.CDF)
+
+        self.client.force_authenticate(user=self.manager)
+        response = self.client.patch(
+            f"/api/seances/{seance_id}/",
+            {"devise": Seance.Devise.USD},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("devise", response.data)
 
     def test_reservation_sur_place_decrements_stock_without_fees(self):
         seance = self.create_seance(self.film_action)
