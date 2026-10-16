@@ -39,6 +39,14 @@ La commande refuse de s'executer sans l'option explicite `--reset`. Ces comptes 
 
 ## API Movie
 
+Un compte gestionnaire cree depuis l'inscription publique dispose de 30 jours d'essai gratuit; `date_fin_essai` est renvoye a l'inscription et dans `GET /api/accounts/me/`. Pour avertir les gestionnaires dont l'essai se termine dans les sept jours, planifier quotidiennement cette commande avec le planificateur du serveur (par exemple le Planificateur de taches Windows) :
+
+```powershell
+python manage.py send_trial_expiry_notifications
+```
+
+La commande cree une notification interne une seule fois par gestionnaire. Elle ne cree pas d'abonnement et ne lance aucun paiement; aucun envoi push n'est configure.
+
 Toutes les routes sont sous `/api/`. Les endpoints de lecture des cinemas, films, genres et seances sont publics. Les mutations sont reservees aux gestionnaires responsables ou aux administrateurs, selon la ressource.
 
 | Ressource | Routes |

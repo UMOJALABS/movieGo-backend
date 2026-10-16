@@ -1,3 +1,4 @@
+from datetime import timedelta
 from io import BytesIO
 from tempfile import TemporaryDirectory
 
@@ -5,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.test.utils import override_settings
+from django.utils.dateparse import parse_datetime
 from PIL import Image
 from rest_framework.test import APIClient
 
@@ -42,6 +44,12 @@ class RegistrationTests(TestCase):
         self.assertEqual(response.status_code, 201)
         user = User.objects.get(email="new-user@example.com")
         self.assertEqual(user.role, User.Role.GESTIONNAIRE)
+        self.assertIsNotNone(user.date_fin_essai)
+        self.assertEqual(parse_datetime(response.data["date_fin_essai"]), user.date_fin_essai)
+        self.assertLess(
+            abs((user.date_fin_essai - user.date_creation - timedelta(days=30)).total_seconds()),
+            5,
+        )
 
     def test_registration_cannot_create_admin(self):
         response = self.client.post(

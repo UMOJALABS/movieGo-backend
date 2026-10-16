@@ -4,6 +4,7 @@ from datetime import time, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.test.utils import override_settings
@@ -64,6 +65,21 @@ class MovieApiFeatureTests(TestCase):
         self.film_comedie.genres.add(self.genre_comedie)
         self.date_seance = timezone.localdate() + timedelta(days=1)
         self.client = APIClient()
+
+    def test_trial_expiry_command_notifies_once_without_creating_payment(self):
+        self.manager.date_fin_essai = timezone.now() + timedelta(days=6)
+        self.manager.save(update_fields=("date_fin_essai",))
+
+        call_command("send_trial_expiry_notifications")
+        call_command("send_trial_expiry_notifications")
+
+        notifications = Notification.objects.filter(
+            utilisateur=self.manager,
+            type="fin_essai_paiement",
+        )
+        self.assertEqual(notifications.count(), 1)
+        self.assertIn("paiement n'est pas encore disponible", notifications.get().message)
+        self.assertFalse(Abonnement.objects.exists())
 
     def create_seance(self, film, heure=time(18, 0), heure_fin=time(20, 0), **kwargs):
         return Seance.objects.create(
