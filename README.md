@@ -39,7 +39,7 @@ La commande refuse de s'executer sans l'option explicite `--reset`. Ces comptes 
 
 ## API Movie
 
-Un compte gestionnaire cree depuis l'inscription publique dispose de 30 jours d'essai gratuit; `date_fin_essai` est renvoye a l'inscription et dans `GET /api/accounts/me/`. Pour avertir les gestionnaires dont l'essai se termine dans les sept jours, planifier quotidiennement cette commande avec le planificateur du serveur (par exemple le Planificateur de taches Windows) :
+Un compte gestionnaire cree depuis l'inscription publique dispose de 30 jours d'essai gratuit; `date_fin_essai` est renvoye a l'inscription et dans `GET /api/accounts/me/`. Le rappel est cree automatiquement lorsque le gestionnaire consulte `GET /api/notifications/` pendant les sept derniers jours de son essai. Pour le creer meme s'il ne consulte pas l'application, planifier quotidiennement cette commande avec le planificateur du serveur (par exemple le Planificateur de taches Windows) :
 
 ```powershell
 python manage.py send_trial_expiry_notifications

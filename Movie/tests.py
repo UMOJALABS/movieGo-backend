@@ -69,8 +69,12 @@ class MovieApiFeatureTests(TestCase):
     def test_trial_expiry_command_notifies_once_without_creating_payment(self):
         self.manager.date_fin_essai = timezone.now() + timedelta(days=6)
         self.manager.save(update_fields=("date_fin_essai",))
+        self.client.force_authenticate(user=self.manager)
 
-        call_command("send_trial_expiry_notifications")
+        response = self.client.get("/api/notifications/")
+        self.assertEqual(response.status_code, 200)
+        response = self.client.get("/api/notifications/")
+        self.assertEqual(response.status_code, 200)
         call_command("send_trial_expiry_notifications")
 
         notifications = Notification.objects.filter(

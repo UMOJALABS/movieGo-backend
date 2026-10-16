@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import BaseCommand
 from django.utils import timezone
 
-from Movie.models import Notification
+from Movie.notifications import create_trial_expiry_notification
 
 
 class Command(BaseCommand):
@@ -20,24 +20,6 @@ class Command(BaseCommand):
         created_count = 0
 
         for manager in managers.iterator():
-            notification_exists = Notification.objects.filter(
-                utilisateur=manager,
-                type="fin_essai_paiement",
-            ).exists()
-            if notification_exists:
-                continue
-
-            Notification.objects.create(
-                utilisateur=manager,
-                type="fin_essai_paiement",
-                titre="Fin prochaine de votre essai gratuit",
-                message=(
-                    f"Votre essai gratuit se termine le "
-                    f"{timezone.localtime(manager.date_fin_essai):%d/%m/%Y}. "
-                    "Le paiement n'est pas encore disponible. Nous vous informerons "
-                    "des que la solution de paiement sera mise en place."
-                ),
-            )
-            created_count += 1
+            created_count += create_trial_expiry_notification(manager, now=now)
 
         self.stdout.write(f"{created_count} notification(s) creee(s).")

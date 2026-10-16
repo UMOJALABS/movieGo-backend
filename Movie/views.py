@@ -9,6 +9,7 @@ from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnl
 from rest_framework.response import Response
 
 from .models import Abonnement, CinemaFollow, DemandeFilm, DeviceRegistration, Film, Genre, MaisonCinema, Notification, Reservation, Salle, Seance, UserGenrePreference
+from .notifications import create_trial_expiry_notification
 from .permissions import AdminRolePermission, CinemaAccessPermission, ManagerOwnedDataPermission, is_admin_user
 from .serializers import AbonnementSerializer, CinemaFollowSerializer, DemandeFilmSerializer, DeviceRegistrationSerializer, FilmRecommendationSerializer, FilmSerializer, GenreSerializer, MaisonCinemaSerializer, NotificationSerializer, ReservationSerializer, SalleSerializer, SeanceSerializer, UserGenrePreferenceSerializer
 
@@ -311,6 +312,11 @@ class ReservationViewSet(viewsets.ModelViewSet):
 class NotificationViewSet(viewsets.ModelViewSet):
     serializer_class = NotificationSerializer
     permission_classes = (IsAuthenticated,)
+
+    def list(self, request, *args, **kwargs):
+        if request.user.role == "gestionnaire":
+            create_trial_expiry_notification(request.user)
+        return super().list(request, *args, **kwargs)
 
     def get_queryset(self):
         if is_admin_user(self.request.user) and self.action in ("list", "retrieve"):
