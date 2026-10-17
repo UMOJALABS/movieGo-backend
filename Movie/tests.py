@@ -2,6 +2,7 @@ from io import BytesIO
 from tempfile import TemporaryDirectory
 from datetime import time, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -217,6 +218,56 @@ class MovieApiFeatureTests(TestCase):
         seance.refresh_from_db()
         self.assertEqual(seance.places_disponibles, 18)
 
+    def test_manager_lists_owned_reservations_and_validates_ticket_once(self):
+        seance = self.create_seance(self.film_action)
+        reservation = Reservation.objects.create(
+            utilisateur=self.client_user,
+            seance=seance,
+            nb_places=1,
+            prix_unitaire=seance.prix,
+            prix_total=seance.prix,
+        )
+
+        self.client.force_authenticate(user=self.manager)
+        response = self.client.get("/api/reservations/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["reference"] for item in response.data], [str(reservation.reference)])
+
+        response = self.client.post(
+            "/api/reservations/valider_billet/",
+            {"reference": str(reservation.reference)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["statut"], Reservation.Statut.CONFIRMEE)
+
+        response = self.client.post(
+            "/api/reservations/valider_billet/",
+            {"reference": str(reservation.reference)},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_client_can_request_screening_history_explicitly(self):
+        past_screening = Seance.objects.create(
+            film=self.film_action,
+            salle=self.salle,
+            date=timezone.localdate() - timedelta(days=1),
+            heure_debut=time(18, 0),
+            heure_fin=time(20, 0),
+            prix=Decimal("8.50"),
+            places_disponibles=self.salle.capacite,
+        )
+        future_screening = self.create_seance(self.film_comedie)
+
+        response = self.client.get("/api/seances/", {"historique": "true"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["id"] for item in response.data], [past_screening.pk])
+
+        response = self.client.get("/api/seances/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["id"] for item in response.data], [future_screening.pk])
+
     def test_screening_read_includes_film_and_cinema_without_room_endpoint(self):
         seance = self.create_seance(self.film_action)
 
@@ -393,6 +444,29 @@ class MovieApiFeatureTests(TestCase):
         self.assertEqual(response.data[0]["genres_correspondants"], ["Action"])
         self.assertAlmostEqual(response.data[0]["score_recommandation"], 1.0)
         self.assertNotIn(unavailable_film.titre, [film["titre"] for film in response.data])
+
+    @override_settings(TMDB_API_READ_ACCESS_TOKEN="server-only-token")
+    @patch("Movie.views.urlopen")
+    def test_tmdb_search_uses_server_token_and_proxies_results(self, mocked_urlopen):
+        mocked_response = mocked_urlopen.return_value.__enter__.return_value
+        mocked_response.read.return_value = b'{"results": [{"title": "Film TMDB"}]}'
+        self.client.force_authenticate(user=self.manager)
+
+        response = self.client.get("/api/films/recherche_tmdb/", {"query": "Film"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["results"][0]["title"], "Film TMDB")
+        tmdb_request = mocked_urlopen.call_args.args[0]
+        self.assertEqual(tmdb_request.get_header("Authorization"), "Bearer server-only-token")
+        self.assertNotIn("server-only-token", tmdb_request.full_url)
+
+    @override_settings(TMDB_API_READ_ACCESS_TOKEN="")
+    def test_tmdb_search_reports_missing_server_configuration(self):
+        self.client.force_authenticate(user=self.manager)
+
+        response = self.client.get("/api/films/recherche_tmdb/", {"query": "Film"})
+
+        self.assertEqual(response.status_code, 503)
 
     def test_payment_api_is_not_exposed(self):
         self.client.force_authenticate(user=self.client_user)

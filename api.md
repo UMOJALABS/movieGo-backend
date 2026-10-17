@@ -86,18 +86,20 @@ Pour un detail, remplacer `{id}` par l'identifiant renvoye par l'API. Sauf indic
 | Cinemas | `/api/cinemas/` | Lecture publique des cinemas actifs; gestionnaire pour ses cinemas; admin pour tous |
 | Salles | `/api/salles/` | Gestionnaire proprietaire ou admin (lecture et ecriture) |
 | Abonnements | `/api/abonnements/` | Gestionnaire proprietaire ou admin |
-| Films | `/api/films/` | Lecture publique; gestionnaire (films TMDB) ou admin |
+| Films | `/api/films/` | Lecture publique; gestionnaire (recherche et ajout TMDB) ou admin |
 | Genres | `/api/genres/` | Lecture publique; ecriture admin |
 | Demandes de films | `/api/demandes-films/` | Gestionnaire pour ses cinemas; admin pour toutes les demandes |
-| Seances | `/api/seances/` | Lecture publique des seances futures des cinemas actifs; gestionnaire proprietaire ou admin |
-| Reservations | `/api/reservations/` | Utilisateur authentifie; chaque utilisateur voit ses reservations, admin les voit toutes |
+| Seances | `/api/seances/` | Lecture publique des seances futures des cinemas actifs; `?historique=true` retourne les seances passees; gestionnaire proprietaire ou admin |
+| Reservations | `/api/reservations/` | Client: ses reservations; gestionnaire: reservations de ses cinemas; admin: toutes |
 | Recommandations | `/api/films/recommandations/` | Utilisateur authentifie; films disponibles classes selon ses preferences de genres |
 | Notifications | `/api/notifications/` | Utilisateur authentifie; chaque notification peut contenir le type et l'identifiant de sa ressource cible |
 | Appareils et jetons push | `/api/mes-appareils/` | JWT obligatoire; chaque compte ne voit et ne gere que ses propres jetons FCM |
 | Cinemas suivis | `/api/mes-suivis/` | JWT obligatoire, donnees du compte courant seulement |
 | Preferences de genres | `/api/mes-preferences-genres/` | JWT obligatoire, donnees du compte courant seulement |
 
-Les actions supplementaires sont `POST /api/demandes-films/{id}/approuver/`, `POST /api/demandes-films/{id}/rejeter/`, `POST /api/reservations/{id}/annuler/` et `POST /api/notifications/{id}/marquer_lue/`. Les routes de lecture du programme acceptent les filtres `genre`, `date`, `date_debut`, `date_fin` et `cinema`, par exemple `/api/seances/?genre=2&date_debut=2026-10-20&date_fin=2026-10-25`.
+Les actions supplementaires sont `GET /api/films/recherche_tmdb/?query=...` (gestionnaire ou admin), `POST /api/demandes-films/{id}/approuver/`, `POST /api/demandes-films/{id}/rejeter/`, `POST /api/reservations/{id}/annuler/`, `POST /api/reservations/valider_billet/` (gestionnaire proprietaire ou admin) et `POST /api/notifications/{id}/marquer_lue/`. Les routes de lecture du programme acceptent les filtres `genre`, `date`, `date_debut`, `date_fin` et `cinema`, par exemple `/api/seances/?genre=2&date_debut=2026-10-20&date_fin=2026-10-25`.
+
+La recherche TMDB est un proxy serveur: configurer `TMDB_API_READ_ACCESS_TOKEN` dans l'environnement Django avec le jeton API Read Access de TMDB. Le jeton n'est jamais renvoye a Flutter. `query` est obligatoire; `language` est facultatif et vaut `fr-FR` par defaut. Sans jeton configure, la route retourne `503`; en cas d'indisponibilite TMDB, elle retourne `502`.
 
 Les routes de paiement ne sont pas exposees tant qu'un agregateur n'est pas integre. Les anciens enregistrements de paiement restent conserves dans la base.
 Les seances acceptent `devise: "USD"` ou `devise: "CDF"`; USD est la valeur par defaut. Le prix saisi est dans la devise choisie, sans conversion automatique. Les reservations reprennent et conservent la devise de la seance. Une devise ne peut plus etre modifiee apres la creation d'une reservation. Les abonnements restent exprimes en USD.
@@ -152,7 +154,7 @@ La reponse inclut toujours `devise: "USD"`; les abonnements ne prennent pas enco
 
 ### Film TMDB - POST `/api/films/`
 
-Un gestionnaire fournit un film TMDB; l'API ne fait pas elle-meme la recherche distante. L'admin peut aussi creer des fiches manuelles avec `source: "manuel"` et `tmdb_id: null`.
+Un gestionnaire recherche d'abord le titre via `GET /api/films/recherche_tmdb/?query=...`, puis transmet le film selectionne avec les champs ci-dessous. La recherche est effectuee par le backend et son jeton TMDB n'est pas expose a Flutter. L'admin peut aussi creer des fiches manuelles avec `source: "manuel"` et `tmdb_id: null`.
 
 ```json
 {
@@ -248,7 +250,7 @@ Les seances publiques exposent les metadonnees du film (`film_details`) et les i
 }
 ```
 
-Filtres facultatifs (combinables) : `genre` (identifiant du genre du film), `date` (date exacte), `date_debut` et `date_fin` (bornes inclusives au format `AAAA-MM-JJ`), `cinema` (identifiant du cinema). Une date invalide ou une date de debut posterieure a la date de fin retourne `400`.
+Filtres facultatifs (combinables) : `genre` (identifiant du genre du film), `date` (date exacte), `date_debut` et `date_fin` (bornes inclusives au format `AAAA-MM-JJ`), `cinema` (identifiant du cinema). Pour charger les seances passees des cinemas actifs, ajouter `historique=true`; sans ce parametre, les clients obtiennent les seances du jour et a venir. Une date invalide ou une date de debut posterieure a la date de fin retourne `400`.
 
 ### Reservation - POST `/api/reservations/`
 
@@ -259,6 +261,8 @@ Disponible uniquement pour une seance en mode `reservation_sur_place`.
 ```
 
 Le serveur calcule prix unitaire, total, reference et statut. La reservation demarre en `en_attente`, diminue atomiquement le stock et ne comporte pas de frais de service. Le total correspond au montant a regler sur place. Les champs calcules ne doivent pas etre envoyes. Une reservation en attente peut etre annulee via `/api/reservations/{id}/annuler/`. Les reservations pour une seance en mode `lien_externe` sont refusees (`400`).
+
+Un gestionnaire ne voit que les reservations de ses cinemas. Pour scanner un billet, le QR code doit contenir la valeur `reference` UUID renvoyee par l'API; envoyer `POST /api/reservations/valider_billet/` avec `{"reference": "<uuid>"}`. La premiere validation passe le statut a `confirmee`; une seconde validation ou une reference hors de ses cinemas retourne `400`. Cette action confirme la reservation et ne remplace pas une integration de paiement.
 
 La reponse expose aussi `seance_details`, contenant les memes informations de film, cinema, salle, date/heure, mode de billetterie et devise que la route de lecture des seances. La devise de la reservation est conservee meme si les informations de la seance changent. La `reference` UUID est le numero a afficher ou scanner sur le billet; elle est generee par le serveur. Exemple (champs representatifs) :
 

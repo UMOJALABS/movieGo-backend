@@ -1,4 +1,10 @@
+import json
 from decimal import Decimal
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Count, F, Q
 from django.utils import timezone
@@ -66,6 +72,33 @@ class FilmViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(ajoute_par=self.request.user)
+
+    @action(detail=False, methods=["get"], permission_classes=[ManagerOrAdminPermission])
+    def recherche_tmdb(self, request):
+        access_token = getattr(settings, "TMDB_API_READ_ACCESS_TOKEN", "")
+        if not access_token:
+            return Response({"detail": "La recherche TMDB n'est pas configuree."}, status=503)
+
+        query = request.query_params.get("query", "").strip()
+        if not query:
+            raise ValidationError({"query": "Ce parametre est obligatoire."})
+
+        language = request.query_params.get("language", "fr-FR")
+        tmdb_url = "https://api.themoviedb.org/3/search/movie?" + urlencode({
+            "query": query,
+            "language": language,
+            "include_adult": "false",
+        })
+        tmdb_request = Request(
+            tmdb_url,
+            headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
+        )
+        try:
+            with urlopen(tmdb_request, timeout=5) as tmdb_response:
+                payload = json.loads(tmdb_response.read())
+        except (HTTPError, URLError, TimeoutError, json.JSONDecodeError):
+            return Response({"detail": "Le service TMDB est temporairement indisponible."}, status=502)
+        return Response(payload)
 
     @action(detail=False, methods=["get"], permission_classes=[IsAuthenticated])
     def recommandations(self, request):
@@ -192,7 +225,14 @@ class SeanceViewSet(viewsets.ModelViewSet):
         elif user.is_authenticated and user.role == "gestionnaire":
             qs = qs.filter(salle__cinema__gestionnaire=user)
         else:
-            qs = qs.filter(salle__cinema__actif=True, date__gte=timezone.localdate())
+            qs = qs.filter(salle__cinema__actif=True)
+            historique = self.request.query_params.get("historique", "false").lower()
+            if historique not in ("true", "false"):
+                raise ValidationError({"historique": "Utilisez true ou false."})
+            if historique == "true":
+                qs = qs.filter(date__lt=timezone.localdate())
+            else:
+                qs = qs.filter(date__gte=timezone.localdate())
 
         params = self.request.query_params
         genre_id = params.get("genre")
@@ -265,7 +305,12 @@ class ReservationViewSet(viewsets.ModelViewSet):
             "seance__salle__cinema",
             "utilisateur",
         ).prefetch_related("seance__film__genres")
-        return qs if is_admin_user(self.request.user) else qs.filter(utilisateur=self.request.user)
+        user = self.request.user
+        if is_admin_user(user):
+            return qs
+        if user.role == "gestionnaire":
+            return qs.filter(seance__salle__cinema__gestionnaire=user)
+        return qs.filter(utilisateur=user)
 
     @transaction.atomic
     def perform_create(self, serializer):
@@ -306,6 +351,22 @@ class ReservationViewSet(viewsets.ModelViewSet):
             reservation.statut = Reservation.Statut.ANNULEE
         else:
             reservation.refresh_from_db()
+        return Response(self.get_serializer(reservation).data)
+
+    @action(detail=False, methods=["post"], permission_classes=[ManagerOrAdminPermission])
+    @transaction.atomic
+    def valider_billet(self, request):
+        reference = serializers.UUIDField().run_validation(request.data.get("reference"))
+        reservation = self.get_queryset().filter(reference=reference).first()
+        if reservation is None:
+            raise ValidationError({"reference": "Aucun billet correspondant pour vos cinemas."})
+        validated = Reservation.objects.filter(
+            pk=reservation.pk,
+            statut=Reservation.Statut.EN_ATTENTE,
+        ).update(statut=Reservation.Statut.CONFIRMEE)
+        if not validated:
+            raise ValidationError({"reference": "Ce billet a deja ete valide ou annule."})
+        reservation.refresh_from_db()
         return Response(self.get_serializer(reservation).data)
 
 
