@@ -77,6 +77,25 @@ Reponse :
 {"refresh": "<refresh-jwt>", "access": "<access-jwt>"}
 ```
 
+### Se connecter avec Google
+
+Dans l'application mobile, lancer Google Sign-In et transmettre au backend le `id_token` retourné par Google. Le backend vérifie le jeton avec django-allauth et le client ID Google configuré côté serveur.
+
+`POST /_allauth/app/v1/auth/provider/token/` (public)
+
+```json
+{
+  "provider": "google",
+  "process": "login",
+  "token": {
+    "id_token": "<google-id-token>",
+    "client_id": "<google-oauth-client-id>"
+  }
+}
+```
+
+Pour les connexions réussies, `meta.access` et `meta.refresh` contiennent les JWT MovieGo, compatibles avec `Authorization: Bearer <access>`. Un compte créé par Google est actif immédiatement; aucun e-mail d'activation MovieGo n'est envoyé. Google doit fournir une adresse vérifiée. Les comptes locaux existants ayant la même adresse vérifiée peuvent également se connecter avec Google.
+
 ### Renouveler le jeton
 
 `POST /api/accounts/token/refresh/`
