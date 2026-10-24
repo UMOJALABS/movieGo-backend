@@ -104,6 +104,78 @@ class RegistrationTests(TestCase):
             self.assertTrue(user.profile_photo.name.startswith("profile_photos/"))
             self.assertTrue(user.profile_photo.storage.exists(user.profile_photo.name))
 
+
+class PasswordResetTests(TestCase):
+    request_url = "/api/accounts/password-reset/"
+    new_password = "NewStrongPass456!"
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            email="reset-user@example.com",
+            password="OriginalPass123!",
+            is_active=True,
+        )
+
+    def test_request_sends_reset_email_for_active_account(self):
+        response = self.client.post(
+            self.request_url,
+            {"email": self.user.email},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("/api/accounts/password-reset/confirm/", mail.outbox[0].body)
+        self.assertEqual(len(mail.outbox[0].alternatives), 1)
+
+    def test_unknown_email_gets_same_response_without_sending_email(self):
+        response = self.client.post(
+            self.request_url,
+            {"email": "unknown@example.com"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(response.data["detail"], "Si un compte actif correspond à cette adresse, un e-mail de réinitialisation a été envoyé.")
+
+    def test_reset_link_changes_password_and_cannot_be_reused(self):
+        self.client.post(self.request_url, {"email": self.user.email}, format="json")
+        reset_path = mail.outbox[0].body.split("/api/accounts/password-reset/confirm/", 1)[1].split()[0]
+        uidb64, token = reset_path.rstrip("/").split("/", 1)
+        confirm_url = f"/api/accounts/password-reset/confirm/{uidb64}/{token}/"
+
+        response = self.client.post(
+            confirm_url,
+            {"new_password": self.new_password},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(self.new_password))
+
+        reused_response = self.client.post(
+            confirm_url,
+            {"new_password": "AnotherStrongPass789!"},
+            format="json",
+        )
+        self.assertEqual(reused_response.status_code, 400)
+
+    def test_reset_rejects_password_that_fails_validation(self):
+        self.client.post(self.request_url, {"email": self.user.email}, format="json")
+        reset_path = mail.outbox[0].body.split("/api/accounts/password-reset/confirm/", 1)[1].split()[0]
+        uidb64, token = reset_path.rstrip("/").split("/", 1)
+
+        response = self.client.post(
+            f"/api/accounts/password-reset/confirm/{uidb64}/{token}/",
+            {"new_password": "password"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(self.user.check_password("OriginalPass123!"))
+
     def test_profile_photo_can_be_updated(self):
         user = User.objects.create_user(email="existing-user@example.com", password="StrongPass123!")
         image = BytesIO()

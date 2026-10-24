@@ -1,4 +1,5 @@
-﻿from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
 User = get_user_model()
@@ -22,6 +23,18 @@ class RegistrationSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         role = validated_data.pop("role", User.Role.CLIENT)
         return User.objects.create_user(role=role, is_active=False, **validated_data)
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    new_password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate_new_password(self, value):
+        validate_password(value, user=self.context["user"])
+        return value
 
 
 class UserSerializer(serializers.ModelSerializer):

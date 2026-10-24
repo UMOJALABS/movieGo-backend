@@ -45,6 +45,24 @@ profile_photo: <fichier image>
 
 Pour creer un compte client, omettre `role` ou envoyer `"role": "client"`.
 
+### Mot de passe oublie
+
+`POST /api/accounts/password-reset/` (public) demande l'envoi d'un lien de réinitialisation.
+
+```json
+{"email": "client@example.com"}
+```
+
+La réponse est volontairement identique si l'adresse ne correspond à aucun compte actif, afin de ne pas révéler si un compte existe. Le lien reçu contient un `uidb64` et un `token`; l'application cliente doit les récupérer puis demander le nouveau mot de passe avec :
+
+`POST /api/accounts/password-reset/confirm/<uidb64>/<token>/` (public)
+
+```json
+{"new_password": "NouveauMotDePasse123!"}
+```
+
+Le mot de passe est contrôlé par les validateurs Django. Un lien invalide, expiré ou déjà utilisé est refusé.
+
 ### Se connecter
 
 `POST /api/accounts/token/`
