@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
-from django.http import HttpResponseBadRequest
+from django.http import HttpResponse, HttpResponseBadRequest
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.encoding import force_bytes, force_str
@@ -54,7 +54,7 @@ def activate(request, uidb64, token):
 
     user.is_active = True
     user.save(update_fields=["is_active"])
-    return Response({"detail": "Votre compte est activé. Vous pouvez vous connecter."})
+    return HttpResponse("Votre compte est activé. Vous pouvez vous connecter.")
 
 
 class MeView(APIView):
