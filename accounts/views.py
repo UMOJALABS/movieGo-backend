@@ -1,13 +1,60 @@
-﻿from rest_framework import generics, permissions
+from django.contrib.auth import get_user_model
+from django.contrib.auth.tokens import default_token_generator
+from django.core.mail import EmailMultiAlternatives
+from django.db import transaction
+from django.http import HttpResponseBadRequest
+from django.template.loader import render_to_string
+from django.urls import reverse
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
+from rest_framework import generics, permissions
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .serializers import RegistrationSerializer, UserSerializer
 
+User = get_user_model()
+
 
 class RegisterView(generics.CreateAPIView):
     serializer_class = RegistrationSerializer
     permission_classes = [permissions.AllowAny]
+
+    def perform_create(self, serializer):
+        with transaction.atomic():
+            user = serializer.save()
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = default_token_generator.make_token(user)
+            activation_url = self.request.build_absolute_uri(
+                reverse("activate", kwargs={"uidb64": uid, "token": token})
+            )
+            html_message = render_to_string(
+                "accounts/acc_active_email.html",
+                {"user": user, "activation_url": activation_url},
+            )
+            message = EmailMultiAlternatives(
+                subject="Activez votre compte MovieGo",
+                body=f"Activez votre compte MovieGo : {activation_url}",
+                to=[user.email],
+            )
+            message.attach_alternative(html_message, "text/html")
+            if message.send() != 1:
+                raise RuntimeError(f"Activation email could not be sent to {user.email}.")
+
+
+def activate(request, uidb64, token):
+    try:
+        user_id = force_str(urlsafe_base64_decode(uidb64))
+        user = User.objects.get(pk=user_id)
+    except (TypeError, ValueError, OverflowError, UnicodeDecodeError, User.DoesNotExist):
+        return HttpResponseBadRequest("Lien d’activation invalide ou expiré.")
+
+    if not default_token_generator.check_token(user, token):
+        return HttpResponseBadRequest("Lien d’activation invalide ou expiré.")
+
+    user.is_active = True
+    user.save(update_fields=["is_active"])
+    return Response({"detail": "Votre compte est activé. Vous pouvez vous connecter."})
 
 
 class MeView(APIView):

@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="fr">
+  <body>
+    <p>Bonjour {{ user.first_name|default:user.email }},</p>
+    <p>Merci de vous être inscrit sur MovieGo. Activez votre compte en cliquant sur le lien ci-dessous :</p>
+    <p><a href="{{ activation_url }}">Activer mon compte</a></p>
+    <p>Si vous n’êtes pas à l’origine de cette inscription, ignorez cet e-mail.</p>
+  </body>
+</html>

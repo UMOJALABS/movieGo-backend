@@ -3,6 +3,7 @@ from io import BytesIO
 from tempfile import TemporaryDirectory
 
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.test.utils import override_settings
@@ -33,6 +34,31 @@ class RegistrationTests(TestCase):
         self.assertEqual(response.status_code, 201)
         user = User.objects.get(email="new-user@example.com")
         self.assertEqual(user.role, User.Role.CLIENT)
+        self.assertFalse(user.is_active)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("/api/accounts/activate/", mail.outbox[0].body)
+        self.assertEqual(len(mail.outbox[0].alternatives), 1)
+
+    def test_activation_link_activates_registered_user(self):
+        self.client.post(self.registration_url, self.registration_data(), format="json")
+        user = User.objects.get(email="new-user@example.com")
+        activation_url = mail.outbox[0].body.split("http", 1)[1].split()[0]
+
+        response = self.client.get(f"http{activation_url}")
+
+        self.assertEqual(response.status_code, 200)
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+
+    def test_activation_rejects_invalid_token(self):
+        self.client.post(self.registration_url, self.registration_data(), format="json")
+        activation_path = mail.outbox[0].body.split("/api/accounts/activate/", 1)[1].split()[0]
+        uidb64, _token = activation_path.rstrip("/").split("/", 1)
+
+        response = self.client.get(f"/api/accounts/activate/{uidb64}/invalid-token/")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(User.objects.get(email="new-user@example.com").is_active)
 
     def test_registration_can_create_manager(self):
         response = self.client.post(

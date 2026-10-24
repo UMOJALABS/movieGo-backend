@@ -21,7 +21,7 @@ class RegistrationSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         role = validated_data.pop("role", User.Role.CLIENT)
-        return User.objects.create_user(role=role, **validated_data)
+        return User.objects.create_user(role=role, is_active=False, **validated_data)
 
 
 class UserSerializer(serializers.ModelSerializer):
