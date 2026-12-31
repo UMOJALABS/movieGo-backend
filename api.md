@@ -12,6 +12,8 @@ Toutes les routes commencent par `/api/`.
 | Emulateur Android | `http://10.0.2.2:8000` |
 | Telephone physique | `http://IP_LOCALE_DU_PC:8000` (PC et telephone sur le meme reseau) |
 
+Dans Flutter natif, CORS n'est pas applique; il faut surtout choisir la bonne URL selon l'appareil. Pour Flutter Web, declarer son origine exacte dans `CORS_ALLOWED_ORIGINS` cote Django. En production, utiliser l'URL HTTPS publique de l'API. Le deploiement VPS est decrit dans `DEPLOYMENT.md`.
+
 Lancer Django avec `python manage.py runserver 0.0.0.0:8000` pour permettre l'acces depuis un appareil du reseau. Une URL HTTPS doit etre utilisee en production.
 
 Les noms de champs JSON sont ceux presentes ci-dessous (snake_case). Les relations sont envoyees sous forme d'identifiants entiers. Les listes sont des tableaux JSON simples, sans enveloppe `results` ni pagination configuree.

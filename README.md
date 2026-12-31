@@ -12,6 +12,8 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
+Le fichier `.env` local peut rester sur `DB_ENGINE=sqlite`. Pour le reseau local, Django ecoute sur toutes les interfaces avec `python manage.py runserver 0.0.0.0:8000`; autoriser le port 8000 dans le pare-feu du PC si necessaire. Ajouter aussi `10.0.2.2` et l'adresse LAN du PC a `DJANGO_ALLOWED_HOSTS` pour l'emulateur Android et un telephone physique.
+
 L'admin Django est disponible sous `/admin/`. Les nouveaux gestionnaires peuvent choisir ce role directement lors de leur inscription publique; sans role precise, l'inscription cree un compte `client`. Le role `admin` reste reserve aux administrateurs.
 
 ## Reinitialiser avec des donnees de demonstration
@@ -67,6 +69,8 @@ Pour chaque seance, le gestionnaire choisit une billetterie externe (`mode_bille
 
 ## Base de donnees
 
+Le backend choisit la base via `.env`: `DB_ENGINE=sqlite` (defaut, fichier local `db.sqlite3`) ou `DB_ENGINE=postgresql` (VPS, variables `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`). Les migrations Django sont communes aux deux bases. Ne copie pas le fichier SQLite local sur le VPS comme mecanisme de deploiement: si des donnees doivent etre migrees, il faut les exporter/importer explicitement.
+
 Les migrations versionnent les modeles du compte et du catalogue. Pour verifier ou generer les migrations apres modification des modeles :
 
 ```powershell
@@ -74,6 +78,12 @@ python manage.py check
 python manage.py makemigrations
 python manage.py migrate
 ```
+
+## Deploiement VPS et Flutter
+
+Le guide d'installation Linux, Gunicorn, PostgreSQL, Nginx/HTTPS, sauvegardes et variables de production est dans [DEPLOYMENT.md](DEPLOYMENT.md). Sur le VPS, le serveur doit utiliser `DEBUG=False`, une cle `DJANGO_SECRET_KEY` unique et les domaines exacts dans `DJANGO_ALLOWED_HOSTS`.
+
+Pour Flutter Android/iOS natif, renseigner l'URL publique HTTPS de l'API dans la configuration de l'application. CORS ne s'applique pas aux clients mobiles natifs; `CORS_ALLOWED_ORIGINS` sert au build Flutter Web et doit contenir son origine HTTPS exacte, sans `/` final. En local, l'emulateur Android utilise `http://10.0.2.2:8000`, le simulateur iOS `http://127.0.0.1:8000`, et un telephone physique l'adresse IP du PC. Pour Flutter Web, ajouter son origine locale exacte a `CORS_ALLOWED_ORIGINS`.
 ## Tester les API
 
 Lancer d'abord Django avec `python manage.py runserver`, puis PHP dans un autre terminal depuis la racine :
