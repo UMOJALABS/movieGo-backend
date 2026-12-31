@@ -52,7 +52,7 @@ BREVO_SMTP_PASSWORD=...
 DEFAULT_FROM_EMAIL=noreply@example.com
 ```
 
-`CORS_ALLOWED_ORIGINS` n'est necessaire que pour Flutter Web ou un autre client navigateur. Les applications Flutter Android/iOS natives ne sont pas soumises a CORS. Si l'application n'a pas de frontend web, laisser cette valeur vide. `DJANGO_ALLOWED_HOSTS` contient le nom d'hote de l'API, pas le schema `https://`.
+`CORS_ALLOWED_ORIGINS` n'est necessaire que pour Flutter Web ou un autre client navigateur. Les applications Flutter Android/iOS natives ne sont pas soumises a CORS. En debug local, les origines localhost avec n'importe quel port sont autorisees par defaut. En production, declarer les origines HTTPS exactes, separees par des virgules, sans `/` final. `DJANGO_ALLOWED_HOSTS` contient le nom d'hote de l'API, pas le schema `https://`.
 
 ## 3. Migrations et fichiers statiques
 

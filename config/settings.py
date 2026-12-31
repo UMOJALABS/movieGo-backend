@@ -82,6 +82,10 @@ MIDDLEWARE = [
 ROOT_URLCONF = 'config.urls'
 SITE_ID = 1
 CORS_ALLOWED_ORIGINS = env_list('CORS_ALLOWED_ORIGINS')
+CORS_ALLOWED_ORIGIN_REGEXES = env_list('CORS_ALLOWED_ORIGIN_REGEXES')
+if DEBUG:
+    # Flutter Web chooses a different localhost port during development.
+    CORS_ALLOWED_ORIGIN_REGEXES.append(r'^https?://(localhost|127\.0\.0\.1)(:\d+)?$')
 CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS')
 TEMPLATES = [
     {
